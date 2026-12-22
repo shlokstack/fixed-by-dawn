@@ -9,7 +9,7 @@ import {
   toolStep,
 } from "@future-agi/omega-core";
 import { runChecker } from "./agents/checker.mjs";
-import { runFixer, safeName } from "./agents/fixer.mjs";
+import { branchName, runFixer, safeName } from "./agents/fixer.mjs";
 import { readJsonIfExists, writeJsonAtomic } from "./util/fs.mjs";
 
 const SPLIT = "\n";
@@ -60,7 +60,7 @@ export function createIssueTools({ run, runDir, gate, logger }) {
       const verdict = fixError
         ? { verdict: "rejected", reasons: [`fixer failed: ${fixError}`], needsHuman: false, sonar: "" }
         : await runChecker({
-          issue, base: run.base, commit, branch: `dawn/${issueKey}`,
+          issue, base: run.base, commit, branch: branchName(issueKey),
           worktree: path.join(runDir, "worktrees", safeName(issueKey)),
           testCommand: run.testCommand, gate, logger,
         });
@@ -90,7 +90,7 @@ export function createIssueTools({ run, runDir, gate, logger }) {
         status: last.verdict === "accepted" ? "accepted" : "rejected",
         attempts: retried ? 2 : 1,
         commit: a.commit,
-        branch: `dawn/${a.issueKey}`,
+        branch: branchName(a.issueKey),
         needsHuman: last.needsHuman === "true",
         sonar: last.sonar,
         reasons: splitReasons(last.reasons),

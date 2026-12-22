@@ -3,6 +3,7 @@ import { readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { branchName, safeName } from "../src/agents/fixer.mjs";
 import { main } from "../src/cli.mjs";
 import { resumeRun, startRun } from "../src/run.mjs";
 import { execCommand, execGit } from "../src/util/process.mjs";
@@ -24,7 +25,7 @@ async function makePublishWorkspace(keys) {
 }
 
 const remoteSha = async (ws, key) =>
-  (await execGit(ws.origin, ["rev-parse", `refs/heads/dawn/${key}`])).stdout.trim();
+  (await execGit(ws.origin, ["rev-parse", `refs/heads/${branchName(key)}`])).stdout.trim();
 
 /** Fake SonarQube: every known PR is analysed at the sha now on the origin; `gates` are served in order. */
 function fakeSonar(ws, key, gates) {
@@ -68,7 +69,7 @@ test("a passing quality gate accepts the pushed fix and reports its pull request
 
   const [list, create] = await ghCalls(ws);
   for (const call of [list, create]) {
-    assert.deepEqual(call.slice(2, 8), ["--repo", REPO, "--base", "master", "--head", "dawn/AAA"]);
+    assert.deepEqual(call.slice(2, 8), ["--repo", REPO, "--base", "master", "--head", branchName("AAA")]);
   }
   assert.equal(create[1], "create");
   assert.ok(create.includes("Automated fix for rule javascript:S1481, made by Tirion"));
@@ -156,12 +157,12 @@ test("the scanner analyses the pull request from the worktree, without the token
     "-Dsonar.projectKey=proj",
     "-Dsonar.sources=src",
     "-Dsonar.pullrequest.key=1",
-    "-Dsonar.pullrequest.branch=dawn/AAA",
+    `-Dsonar.pullrequest.branch=${branchName("AAA")}`,
     "-Dsonar.pullrequest.base=master",
     `-Dsonar.scm.revision=${result.commit}`,
-    `-Dsonar.working.directory=${path.join(runDir, "scanner", "AAA")}`,
+    `-Dsonar.working.directory=${path.join(runDir, "scanner", safeName("AAA"))}`,
   ]);
-  assert.equal(await realpath(call.cwd), await realpath(path.join(runDir, "worktrees", "AAA")));
+  assert.equal(await realpath(call.cwd), await realpath(path.join(runDir, "worktrees", safeName("AAA"))));
   assert.equal(call.hasToken, true);
 });
 

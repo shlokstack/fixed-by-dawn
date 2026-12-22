@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import {
@@ -21,9 +21,17 @@ export const DEFAULT_TIRION_COMMAND = Object.freeze([
 const TIRION_ENV_NAMES = ["TIRION_SESSION_COST_CAP_USD", "LOCALAPPDATA", "APPDATA", "USERPROFILE"];
 const COMMIT_IDENTITY = ["-c", "user.name=Fixed by Dawn", "-c", "user.email=fixed-by-dawn@localhost"];
 
+/**
+ * A file and branch safe name for an issue key. Keys can differ only in letter case, which Windows ignores,
+ * so a hash of the exact key keeps the names apart.
+ */
 export function safeName(issueKey) {
-  return String(issueKey).replace(/[^A-Za-z0-9._-]/g, "_");
+  const key = String(issueKey);
+  const hash = createHash("sha256").update(key).digest("hex").slice(0, 8);
+  return `${key.replace(/[^A-Za-z0-9._-]/g, "_")}-${hash}`;
 }
+
+export const branchName = (issueKey) => `dawn/${safeName(issueKey)}`;
 
 export function tirionEnv(source = process.env) {
   const env = {};
@@ -114,7 +122,7 @@ export async function runFixer({
   env = tirionEnv(), logger,
 }) {
   const name = safeName(issue.key);
-  const branch = `dawn/${issue.key}`;
+  const branch = branchName(issue.key);
   const worktree = path.join(runDir, "worktrees", name);
   const log = (event, detail) => logger?.log("fixer", event, issue.key, detail);
 

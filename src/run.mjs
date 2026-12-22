@@ -8,7 +8,7 @@ import { createSonarGate } from "./sonar/gate.mjs";
 import { createPublishGate, verifyOrigin } from "./publish.mjs";
 import { execGit } from "./util/process.mjs";
 import { readJsonIfExists, writeJsonAtomic } from "./util/fs.mjs";
-import { DEFAULT_TIRION_COMMAND } from "./agents/fixer.mjs";
+import { branchName, DEFAULT_TIRION_COMMAND } from "./agents/fixer.mjs";
 import { finishIssue, issuePaths, runIssue } from "./workflow.mjs";
 
 export const DEFAULT_MAX_ISSUES = 10;
@@ -85,7 +85,7 @@ export async function loadRun({ runsDir, runId }) {
 
 async function recordFailure({ runDir, logger, issue, error }) {
   const outcome = {
-    issueKey: issue.key, status: "failed", attempts: 1, commit: "", branch: `dawn/${issue.key}`,
+    issueKey: issue.key, status: "failed", attempts: 1, commit: "", branch: branchName(issue.key),
     needsHuman: true, sonar: "", reasons: [String(error)], firstRejection: [],
   };
   await finishIssue({ runDir, outcome, logger });

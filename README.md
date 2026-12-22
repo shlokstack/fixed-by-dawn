@@ -4,7 +4,7 @@ An overnight agent crew that fixes small code quality issues, one tested branch 
 
 An overnight crew of [Omega](https://www.npmjs.com/package/@future-agi/omega-core) agents that fixes small
 SonarQube issues in a target repo. Every code change is made by Tirion (`tirion --prompt`) on its own branch
-`dawn/<issueKey>` in a git worktree. A change is accepted only after the target's tests and a SonarQube check
+`dawn/<issueKey>-<hash>` in a git worktree. A change is accepted only after the target's tests and a SonarQube check
 pass. Nothing is merged, and nothing is pushed unless you pass `--publish`: a human merges. See `docs/SPEC.md`.
 
 ## Crew
@@ -36,7 +36,7 @@ All commands take `--runs-dir` (default `./runs`). `--issues sonar` reads `SONAR
 request on your own fork. Optional: `--gh-command <json array>` (default `["gh"]`), `--base-branch` (default `master`),
 `--sonar-wait-minutes` (default 10); all are saved in `run.json`. The host is `SONAR_HOST_URL` or
 `https://sonarcloud.io`; `SONAR_TOKEN` is only needed for private projects. The run is refused unless the target's
-`origin` is exactly that GitHub repository. After the local tests pass, the `dawn/<issueKey>` branch is pushed
+`origin` is exactly that GitHub repository. After the local tests pass, the `dawn/<issueKey>-<hash>` branch is pushed
 (`--force-with-lease`) and a pull request is opened, or the open one reused. A passing quality gate accepts the fix; a
 failing one sends its conditions back to Fixer. If the check cannot complete (push, `gh`, API error or timeout), the
 item reads "tests passed, SonarQube not checked" and needs a human. Nothing is merged.

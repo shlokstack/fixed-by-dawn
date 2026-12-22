@@ -2,7 +2,9 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { branchName } from "../../src/agents/fixer.mjs";
 import { execGit } from "../../src/util/process.mjs";
+import { issuePaths } from "../../src/workflow.mjs";
 import { readRunLog } from "../../src/log.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -50,12 +52,12 @@ export async function tirionCalls(ws) {
 
 export async function commitsAhead(ws, key) {
   const base = (await execGit(ws.target, ["rev-parse", "HEAD"])).stdout.trim();
-  const out = await execGit(ws.target, ["rev-list", "--count", `${base}..dawn/${key}`]);
+  const out = await execGit(ws.target, ["rev-list", "--count", `${base}..${branchName(key)}`]);
   return Number(out.stdout.trim());
 }
 
 export async function readResult(runDir, key) {
-  return JSON.parse(await readFile(path.join(runDir, "results", `${key}.json`), "utf8"));
+  return JSON.parse(await readFile(issuePaths(runDir, key).result, "utf8"));
 }
 
 export const readLog = (runDir) => readRunLog(path.join(runDir, "night-shift.log.jsonl"));

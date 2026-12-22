@@ -12,7 +12,9 @@ Must work on Windows and Linux. Spawn processes with argument arrays, never `she
 ## Crew (each is its own module in src/agents/)
 1. Scout: loads open issues (SonarQube Web API `/api/issues/search`, or a JSON fixture), keeps
    low-risk ones by an allowlist of rules and severity, orders them, returns a queue.
-2. Fixer: makes a git worktree and branch `dawn/<issueKey>` in the target, then runs Tirion there
+2. Fixer: makes a git worktree and branch `dawn/<issueKey>-<hash>` in the target, then runs Tirion there
+   (every name built from an issue key carries a short hash of the exact key, because keys can differ only
+   in letter case, which Windows file systems ignore)
    through Omega's SubagentSupervisor + createShellSubagentProfile. Timeout 20 minutes.
    Pass only the environment variables Tirion needs. Commits the change. If Tirion fails with
    "Completion recovery stopped" in its output but changed files, logs `fix.unverified`, commits

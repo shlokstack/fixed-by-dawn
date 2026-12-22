@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile, readdir, rm } from "node:fs/promises";
+import { readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import path from "node:path";
 import { test } from "node:test";
+import { branchName, safeName } from "../src/agents/fixer.mjs";
 import { filterAndOrderIssues } from "../src/agents/scout.mjs";
 import { reportRun, startRun } from "../src/run.mjs";
 import { execCommand, execGit } from "../src/util/process.mjs";
+import { issuePaths } from "../src/workflow.mjs";
 import {
   CLI, NO_ERROR_TESTS, commitsAhead, makeIssue, makeWorkspace, readLog, readResult, setMode, tirionCalls,
 } from "./helpers/fixture.mjs";
@@ -62,6 +64,28 @@ test("a good fix is accepted with one commit; gate none is never reported as pas
   assert.doesNotMatch(report, /SonarQube (quality gate )?passed/);
 });
 
+test("keys that differ only in case never share a file, folder or branch name", async () => {
+  const keys = ["KEY-LrA", "KEY-Lra"];
+  const ws = await makeWorkspace(["AAA", "BBB"]);
+  // The two source files must not differ only in case themselves.
+  const issues = keys.map((key, i) => ({ ...makeIssue(key), component: `src/${["AAA", "BBB"][i]}.js` }));
+  await writeFile(ws.issuesFile, JSON.stringify(issues));
+  const names = new Set(keys.map((key) => safeName(key).toLowerCase()));
+  assert.equal(names.size, 2);
+
+  const { runId } = await startRun(runOptions(ws));
+  const runDir = path.join(ws.runsDir, runId);
+
+  assert.deepEqual((await tirionCalls(ws)).sort(), [...keys].sort());
+  for (const key of keys) {
+    const result = await readResult(runDir, key);
+    assert.equal(result.issueKey, key);
+    assert.equal(result.status, "accepted");
+    assert.equal(result.branch, branchName(key));
+    assert.equal(await commitsAhead(ws, key), 1);
+  }
+});
+
 test("a rejection returns to the fixer once, then the issue is accepted", async () => {
   const ws = await makeWorkspace(["RRR"]);
   await setMode(ws, "RRR", "bad-then-good");
@@ -99,9 +123,9 @@ test("kill while Fixer is in flight, then resume: finished work is not redone", 
 
   const [runId] = await readdir(ws.runsDir);
   const runDir = path.join(ws.runsDir, runId);
-  assert.equal(existsSync(path.join(runDir, "results", "AAA.json")), true);
-  assert.equal(existsSync(path.join(runDir, "results", "BBB.json")), false);
-  const firstCommit = (await execGit(ws.target, ["rev-parse", "dawn/AAA"])).stdout.trim();
+  assert.equal(existsSync(issuePaths(runDir, "AAA").result), true);
+  assert.equal(existsSync(issuePaths(runDir, "BBB").result), false);
+  const firstCommit = (await execGit(ws.target, ["rev-parse", branchName("AAA")])).stdout.trim();
 
   const resumed = await execCommand(
     process.execPath, [CLI, "resume", "--runs-dir", ws.runsDir, "--run", runId], { timeoutMs: 120_000 },
@@ -110,7 +134,7 @@ test("kill while Fixer is in flight, then resume: finished work is not redone", 
 
   assert.equal((await readResult(runDir, "AAA")).status, "accepted");
   assert.equal((await readResult(runDir, "BBB")).status, "accepted");
-  assert.equal((await execGit(ws.target, ["rev-parse", "dawn/AAA"])).stdout.trim(), firstCommit);
+  assert.equal((await execGit(ws.target, ["rev-parse", branchName("AAA")])).stdout.trim(), firstCommit);
   assert.equal(await commitsAhead(ws, "AAA"), 1);
   assert.equal(await commitsAhead(ws, "BBB"), 1);
   assert.deepEqual((await tirionCalls(ws)).sort(), ["AAA", "BBB", "BBB"]);
