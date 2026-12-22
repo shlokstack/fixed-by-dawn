@@ -1,4 +1,4 @@
-# Debt Collector: spec
+# Fixed by Dawn: spec
 
 An overnight crew of Omega agents that fixes small SonarQube issues in a target repo.
 Every code change is made by Tirion (`tirion --prompt`). A change is accepted only after the
@@ -12,7 +12,7 @@ Must work on Windows and Linux. Spawn processes with argument arrays, never `she
 ## Crew (each is its own module in src/agents/)
 1. Scout: loads open issues (SonarQube Web API `/api/issues/search`, or a JSON fixture), keeps
    low-risk ones by an allowlist of rules and severity, orders them, returns a queue.
-2. Fixer: makes a git worktree and branch `debt/<issueKey>` in the target, then runs Tirion there
+2. Fixer: makes a git worktree and branch `dawn/<issueKey>` in the target, then runs Tirion there
    through Omega's SubagentSupervisor + createShellSubagentProfile. Timeout 20 minutes.
    Pass only the environment variables Tirion needs. Commits the change.
 3. Checker: independent of Fixer. Runs the target's test command, rejects empty diffs, changes to

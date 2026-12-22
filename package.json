@@ -1,10 +1,10 @@
 {
-  "name": "debt-collector",
+  "name": "fixed-by-dawn",
   "version": "1.0.0",
   "description": "An overnight agent crew that fixes small code quality issues, one tested branch per issue.",
   "type": "module",
   "bin": {
-    "debt-collector": "src/cli.mjs"
+    "fixed-by-dawn": "src/cli.mjs"
   },
   "scripts": {
     "test": "node --test --test-concurrency=1 test/*.test.mjs",

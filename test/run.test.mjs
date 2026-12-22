@@ -101,7 +101,7 @@ test("kill while Fixer is in flight, then resume: finished work is not redone", 
   const runDir = path.join(ws.runsDir, runId);
   assert.equal(existsSync(path.join(runDir, "results", "AAA.json")), true);
   assert.equal(existsSync(path.join(runDir, "results", "BBB.json")), false);
-  const firstCommit = (await execGit(ws.target, ["rev-parse", "debt/AAA"])).stdout.trim();
+  const firstCommit = (await execGit(ws.target, ["rev-parse", "dawn/AAA"])).stdout.trim();
 
   const resumed = await execCommand(
     process.execPath, [CLI, "resume", "--runs-dir", ws.runsDir, "--run", runId], { timeoutMs: 120_000 },
@@ -110,7 +110,7 @@ test("kill while Fixer is in flight, then resume: finished work is not redone", 
 
   assert.equal((await readResult(runDir, "AAA")).status, "accepted");
   assert.equal((await readResult(runDir, "BBB")).status, "accepted");
-  assert.equal((await execGit(ws.target, ["rev-parse", "debt/AAA"])).stdout.trim(), firstCommit);
+  assert.equal((await execGit(ws.target, ["rev-parse", "dawn/AAA"])).stdout.trim(), firstCommit);
   assert.equal(await commitsAhead(ws, "AAA"), 1);
   assert.equal(await commitsAhead(ws, "BBB"), 1);
   assert.deepEqual((await tirionCalls(ws)).sort(), ["AAA", "BBB", "BBB"]);

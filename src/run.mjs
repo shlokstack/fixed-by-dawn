@@ -63,7 +63,7 @@ export async function loadRun({ runsDir, runId }) {
 
 async function recordFailure({ runDir, logger, issue, error }) {
   const outcome = {
-    issueKey: issue.key, status: "failed", attempts: 1, commit: "", branch: `debt/${issue.key}`,
+    issueKey: issue.key, status: "failed", attempts: 1, commit: "", branch: `dawn/${issue.key}`,
     needsHuman: true, sonar: "", reasons: [String(error)], firstRejection: [],
   };
   await finishIssue({ runDir, outcome, logger });

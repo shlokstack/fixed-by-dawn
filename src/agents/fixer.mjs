@@ -16,7 +16,7 @@ export const DEFAULT_TIRION_COMMAND = Object.freeze([
 
 // Only what Tirion needs: its cost cap and, on Windows, where it finds its login.
 const TIRION_ENV_NAMES = ["TIRION_SESSION_COST_CAP_USD", "LOCALAPPDATA", "APPDATA", "USERPROFILE"];
-const COMMIT_IDENTITY = ["-c", "user.name=Debt Collector", "-c", "user.email=debt-collector@localhost"];
+const COMMIT_IDENTITY = ["-c", "user.name=Fixed by Dawn", "-c", "user.email=fixed-by-dawn@localhost"];
 
 export function safeName(issueKey) {
   return String(issueKey).replace(/[^A-Za-z0-9._-]/g, "_");
@@ -105,7 +105,7 @@ export async function runFixer({
   env = tirionEnv(), logger,
 }) {
   const name = safeName(issue.key);
-  const branch = `debt/${issue.key}`;
+  const branch = `dawn/${issue.key}`;
   const worktree = path.join(runDir, "worktrees", name);
   const log = (event, detail) => logger?.log("fixer", event, issue.key, detail);
 

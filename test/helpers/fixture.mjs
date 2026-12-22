@@ -21,7 +21,7 @@ export function makeIssue(key, severity = "MINOR") {
 
 /** A temp workspace with a git repo that has one file per issue key, an issues fixture and a control dir. */
 export async function makeWorkspace(keys) {
-  const root = await mkdtemp(path.join(os.tmpdir(), "debt-collector-test-"));
+  const root = await mkdtemp(path.join(os.tmpdir(), "fixed-by-dawn-test-"));
   const target = path.join(root, "target");
   const control = path.join(root, "control");
   await mkdir(path.join(target, "src"), { recursive: true });
@@ -50,7 +50,7 @@ export async function tirionCalls(ws) {
 
 export async function commitsAhead(ws, key) {
   const base = (await execGit(ws.target, ["rev-parse", "HEAD"])).stdout.trim();
-  const out = await execGit(ws.target, ["rev-list", "--count", `${base}..debt/${key}`]);
+  const out = await execGit(ws.target, ["rev-list", "--count", `${base}..dawn/${key}`]);
   return Number(out.stdout.trim());
 }
 

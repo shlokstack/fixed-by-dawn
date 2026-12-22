@@ -1,10 +1,10 @@
-# Debt Collector
+# Fixed by Dawn
 
 An overnight agent crew that fixes small code quality issues, one tested branch per issue.
 
 An overnight crew of [Omega](https://www.npmjs.com/package/@future-agi/omega-core) agents that fixes small
 SonarQube issues in a target repo. Every code change is made by Tirion (`tirion --prompt`) on its own branch
-`debt/<issueKey>` in a git worktree. A change is accepted only after the target's tests and a SonarQube check
+`dawn/<issueKey>` in a git worktree. A change is accepted only after the target's tests and a SonarQube check
 pass. Nothing is merged, pushed or published: a human merges. See `docs/SPEC.md`.
 
 ## Crew
