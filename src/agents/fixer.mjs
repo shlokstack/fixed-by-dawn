@@ -10,6 +10,7 @@ import {
 import { execGit } from "../util/process.mjs";
 
 export const TIRION_TIMEOUT_MS = 20 * 60 * 1000;
+const OUTPUT_TAIL_CHARS = 400;
 export const DEFAULT_TIRION_COMMAND = Object.freeze([
   "tirion", "--prompt", "-", "--access", "workspace", "--timeout", "1140",
 ]);
@@ -89,7 +90,9 @@ async function runTirion({ worktree, task, command, env, timeoutMs, storeFile })
     const sandbox = new LocalSandbox({ mode: "local", root: worktree, inheritEnv: false });
     const session = await supervisor.start({ task, profile, sandbox });
     const done = await supervisor.wait(session.id);
-    return { status: done.status, summary: done.result?.summary ?? "", exitCode: done.result?.exitCode };
+    const { summary = "", stdout = "", stderr = "", exitCode } = done.result ?? {};
+    const output = `${stdout}\n${stderr}`.trim().slice(-OUTPUT_TAIL_CHARS);
+    return { status: done.status, summary, output, exitCode };
   } finally {
     supervisor.dispose();
   }
@@ -130,7 +133,8 @@ export async function runFixer({
     storeFile: path.join(runDir, `subagents-${process.pid}.json`),
   });
   if (run.status !== "succeeded") {
-    Object.assign(result, { ok: false, error: `Tirion ${run.status}: ${run.summary}` });
+    const output = run.output ? `\nOutput (last ${OUTPUT_TAIL_CHARS} characters): ${run.output}` : "";
+    Object.assign(result, { ok: false, error: `Tirion ${run.status}: ${run.summary}${output}` });
   } else if ((await gitOut(worktree, ["status", "--porcelain"])) !== "") {
     await execGit(worktree, ["add", "-A"]);
     const message = `fix(${issue.rule}): ${issue.message} [${issue.key}]`;

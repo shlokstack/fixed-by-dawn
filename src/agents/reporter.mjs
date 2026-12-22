@@ -48,17 +48,18 @@ export function summarizeLog(entries) {
 }
 
 const bullet = (text) => `- ${text}`;
+const prNote = (o) => (o.pr ? `; PR ${o.pr}` : "");
 
 function needsHumanLines(s) {
   const lines = [];
   for (const o of s.accepted.filter((x) => x.needsHuman)) {
-    lines.push(bullet(`${o.issueKey}: ${o.sonar || "SonarQube not checked"}; review branch ${o.branch} (${o.commit})`));
+    lines.push(bullet(`${o.issueKey}: ${o.sonar || "SonarQube not checked"}; review branch ${o.branch} (${o.commit})${prNote(o)}`));
   }
   for (const o of s.accepted.filter((x) => !x.needsHuman)) {
-    lines.push(bullet(`${o.issueKey}: accepted, review and merge branch ${o.branch} (${o.commit})`));
+    lines.push(bullet(`${o.issueKey}: accepted, review and merge branch ${o.branch} (${o.commit})${prNote(o)}`));
   }
   for (const o of [...s.rejected, ...s.failed]) {
-    lines.push(bullet(`${o.issueKey}: ${o.status} after ${o.attempts ?? "?"} attempt(s), no fix to merge`));
+    lines.push(bullet(`${o.issueKey}: ${o.status} after ${o.attempts ?? "?"} attempt(s), no fix to merge${prNote(o)}`));
   }
   if (s.notFinished.length > 0) {
     lines.push(bullet(`Queued but not finished: ${s.notFinished.join(", ")}`));

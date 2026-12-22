@@ -5,6 +5,7 @@ import { runScout } from "./agents/scout.mjs";
 import { writeReport } from "./agents/reporter.mjs";
 import { createRunLogger } from "./log.mjs";
 import { createSonarGate } from "./sonar/gate.mjs";
+import { createPublishGate, verifyOrigin } from "./publish.mjs";
 import { execGit } from "./util/process.mjs";
 import { readJsonIfExists, writeJsonAtomic } from "./util/fs.mjs";
 import { DEFAULT_TIRION_COMMAND } from "./agents/fixer.mjs";
@@ -49,7 +50,11 @@ export async function createRun({
   hours, pollMinutes = DEFAULT_POLL_MINUTES, paceMinutes = 0,
   maxIssues = hours === undefined ? DEFAULT_MAX_ISSUES : DEFAULT_SHIFT_MAX_ISSUES,
   maxConsecutiveFailures = DEFAULT_MAX_CONSECUTIVE_FAILURES, env = process.env,
+  publish, publishDeps = {},
 }) {
+  if (publish) {
+    await verifyOrigin({ cwd: target, repo: publish.repo, localOrigin: publishDeps.localOrigin });
+  }
   const shift = shiftSettings(hours, pollMinutes);
   const runId = new Date().toISOString().replace(/[:.]/g, "-") + "-" + randomUUID().slice(0, 6);
   const runDir = runDirFor(runsDir, runId);
@@ -60,7 +65,7 @@ export async function createRun({
   const base = (await execGit(target, ["rev-parse", "HEAD"])).stdout.trim();
   const run = {
     runId, target: path.resolve(target), base, queue, testCommand, tirionCommand,
-    maxIssues, maxConsecutiveFailures, paceMinutes, ...shift,
+    maxIssues, maxConsecutiveFailures, paceMinutes, ...shift, ...(publish ? { publish } : {}),
     // Absolute, so that a resume from another directory can still poll the same file.
     issues: issues === "sonar" ? issues : path.resolve(issues),
   };
@@ -194,8 +199,11 @@ async function workQueue({ run, runDir, gate, logger, env }) {
   }
 }
 
-async function processQueue({ run, runDir, logger, env }) {
-  const reason = await workQueue({ run, runDir, logger, env, gate: gateFromEnv(env) });
+async function processQueue({ run, runDir, logger, env, publishDeps }) {
+  const gate = run.publish
+    ? createPublishGate({ ...publishDeps, settings: run.publish, env, logger })
+    : gateFromEnv(env);
+  const reason = await workQueue({ run, runDir, logger, env, gate });
   await logger.log("cli", "process.stop", null, { reason });
   const reportPath = await writeReport({ runDir, runId: run.runId });
   return { reason, reportPath };
@@ -203,14 +211,18 @@ async function processQueue({ run, runDir, logger, env }) {
 
 export async function startRun(options) {
   const { run, runDir, logger } = await createRun(options);
-  const result = await processQueue({ run, runDir, logger, env: options.env ?? process.env });
+  const { env = process.env, publishDeps } = options;
+  const result = await processQueue({ run, runDir, logger, env, publishDeps });
   return { runId: run.runId, ...result };
 }
 
-export async function resumeRun({ runsDir, runId, env = process.env }) {
+export async function resumeRun({ runsDir, runId, env = process.env, publishDeps = {} }) {
   const { run, runDir, logger } = await loadRun({ runsDir, runId });
+  if (run.publish) {
+    await verifyOrigin({ cwd: run.target, repo: run.publish.repo, localOrigin: publishDeps.localOrigin });
+  }
   await logger.log("cli", "process.resume", null, { pid: process.pid, mode: "resume", endsAt: run.endsAt });
-  const result = await processQueue({ run, runDir, logger, env });
+  const result = await processQueue({ run, runDir, logger, env, publishDeps });
   return { runId, ...result };
 }
 

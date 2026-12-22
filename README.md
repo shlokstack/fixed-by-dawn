@@ -5,7 +5,7 @@ An overnight agent crew that fixes small code quality issues, one tested branch 
 An overnight crew of [Omega](https://www.npmjs.com/package/@future-agi/omega-core) agents that fixes small
 SonarQube issues in a target repo. Every code change is made by Tirion (`tirion --prompt`) on its own branch
 `dawn/<issueKey>` in a git worktree. A change is accepted only after the target's tests and a SonarQube check
-pass. Nothing is merged, pushed or published: a human merges. See `docs/SPEC.md`.
+pass. Nothing is merged, and nothing is pushed unless you pass `--publish`: a human merges. See `docs/SPEC.md`.
 
 ## Crew
 - **Scout** (`src/agents/scout.mjs`): loads open issues (SonarQube API or a JSON file), keeps low-risk ones by rule and severity.
@@ -31,6 +31,15 @@ All commands take `--runs-dir` (default `./runs`). `--issues sonar` reads `SONAR
 `SONAR_PROJECT_KEY` from the environment (see `.env.example`). Without them the gate is `none`: the verdict reads
 "tests passed, SonarQube not checked" and the item is listed as needing a human; it is never reported as passed.
 
+**Publishing:** `--publish --repo owner/name --sonar-project <key>` checks each fix with SonarQube Cloud through a pull
+request on your own fork. Optional: `--gh-command <json array>` (default `["gh"]`), `--base-branch` (default `master`),
+`--sonar-wait-minutes` (default 10); all are saved in `run.json`. The host is `SONAR_HOST_URL` or
+`https://sonarcloud.io`; `SONAR_TOKEN` is only needed for private projects. The run is refused unless the target's
+`origin` is exactly that GitHub repository. After the local tests pass, the `dawn/<issueKey>` branch is pushed
+(`--force-with-lease`) and a pull request is opened, or the open one reused. A passing quality gate accepts the fix; a
+failing one sends its conditions back to Fixer. If the check cannot complete (push, `gh`, API error or timeout), the
+item reads "tests passed, SonarQube not checked" and needs a human. Nothing is merged.
+
 **Pacing:** `--pace-minutes M` (default 0, at most 1440) keeps a shift within model usage limits: the next issue
 starts no sooner than M minutes after the previous one started. Each wait is logged as `pace.wait`, never goes past
 the end time, and there is none after the last queued issue without `--hours`. The setting is saved in `run.json`;
@@ -47,8 +56,8 @@ Without `--hours` the run stops after 3 consecutive non-accepted issues. A shift
 `shift.cooldown`, waits one poll interval (never past the end time), resets the counter and continues. `TIRION_SESSION_COST_CAP_USD` is passed through to Tirion.
 
 ## Not done yet
-- `--publish` (push and pull requests): rejected; nothing is ever pushed.
-- The `cloud` gate checks the project's branch status by name; it has only been tested against a fake `fetch`, not a live SonarQube.
+- Without `--publish` the `cloud` gate checks the project's branch status by name.
+- Neither that gate nor `--publish` has been tried against a live SonarQube or GitHub, only fakes.
 - Omega prints a one-time warning that tool calls re-run on resume. That is intended: steps are idempotent instead of journaled.
 
 ## Tests

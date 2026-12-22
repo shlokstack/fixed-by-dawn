@@ -115,6 +115,21 @@ export function createSonarGate(config = {}) {
   return createNoneSonarGate();
 }
 
+export async function fetchSonarPullRequests({ baseUrl, token, projectKey, fetchImpl = fetch }) {
+  const url = new URL(`${baseUrl.replace(/\/+$/, "")}/api/project_pull_requests/list`);
+  url.searchParams.set("project", projectKey);
+  const res = await fetchImpl(url.toString(), {
+    method: "GET",
+    headers: { Accept: "application/json", ...buildAuthHeaders(token) },
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+  });
+  if (!res.ok) {
+    throw new Error(`SonarQube /api/project_pull_requests/list returned HTTP ${res.status}`);
+  }
+  const body = await res.json();
+  return Array.isArray(body?.pullRequests) ? body.pullRequests : [];
+}
+
 export async function fetchSonarIssues({
   baseUrl,
   token,

@@ -16,10 +16,16 @@ const OPTIONS = {
   "poll-minutes": { type: "string" },
   "pace-minutes": { type: "string" },
   publish: { type: "boolean", default: false },
+  repo: { type: "string" },
+  "sonar-project": { type: "string" },
+  "gh-command": { type: "string" },
+  "base-branch": { type: "string" },
+  "sonar-wait-minutes": { type: "string" },
 };
 
 const USAGE = `Usage:
   run --target <dir> --issues <file|sonar> --test-command <json array> [--tirion-command <json array>] [--max-issues N] [--hours N [--poll-minutes M]] [--pace-minutes M]
+      [--publish --repo <owner/name> --sonar-project <key> [--gh-command <json array>] [--base-branch B] [--sonar-wait-minutes M]]
   resume --run <id>
   report --run <id>
   (all take --runs-dir <dir>, default ./runs)
@@ -78,10 +84,31 @@ function paceOptions({ "pace-minutes": text }) {
   return { paceMinutes: value };
 }
 
-function runOptions(values) {
-  if (values.publish) {
-    fail("--publish is not implemented yet; nothing is pushed");
+const PUBLISH_ONLY = ["repo", "sonar-project", "gh-command", "base-branch", "sonar-wait-minutes"];
+
+function publishOptions(values) {
+  if (!values.publish) {
+    const stray = PUBLISH_ONLY.find((name) => values[name] !== undefined);
+    return stray ? fail(`--${stray} needs --publish`) : {};
   }
+  const repo = need(values, "repo");
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) {
+    fail("--repo must be owner/name");
+  }
+  const gh = values["gh-command"];
+  const wait = values["sonar-wait-minutes"];
+  return {
+    publish: {
+      repo,
+      sonarProject: need(values, "sonar-project"),
+      ghCommand: gh === undefined ? ["gh"] : jsonArray(gh, "gh-command"),
+      baseBranch: values["base-branch"] ?? "master",
+      sonarWaitMinutes: wait === undefined ? 10 : positiveNumber(wait, "sonar-wait-minutes", 1440),
+    },
+  };
+}
+
+function runOptions(values) {
   const tirion = values["tirion-command"];
   return {
     runsDir: path.resolve(values["runs-dir"]),
@@ -89,6 +116,7 @@ function runOptions(values) {
     issues: need(values, "issues"),
     ...shiftOptions(values),
     ...paceOptions(values),
+    ...publishOptions(values),
     testCommand: jsonArray(need(values, "test-command"), "test-command"),
     ...(tirion ? { tirionCommand: jsonArray(tirion, "tirion-command") } : {}),
     ...(values["max-issues"] ? { maxIssues: Number(values["max-issues"]) } : {}),

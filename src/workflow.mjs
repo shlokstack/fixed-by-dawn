@@ -54,7 +54,7 @@ export function createIssueTools({ run, runDir, gate, logger }) {
     inputSchema: { issueKey: "string", commit: "string", fixError: "string", priorVerdict: "string" },
     execute: async ({ issueKey, commit, fixError, priorVerdict }) => {
       if (priorVerdict === "accepted") {
-        return { verdict: "skipped", reasons: "", needsHuman: "false", sonar: "" };
+        return { verdict: "skipped", reasons: "", needsHuman: "false", sonar: "", pr: "" };
       }
       const issue = issueOf(issueKey);
       const verdict = fixError
@@ -66,7 +66,7 @@ export function createIssueTools({ run, runDir, gate, logger }) {
         });
       return {
         verdict: verdict.verdict, reasons: verdict.reasons.join(SPLIT),
-        needsHuman: String(verdict.needsHuman), sonar: verdict.sonar,
+        needsHuman: String(verdict.needsHuman), sonar: verdict.sonar, pr: verdict.pr ?? "",
       };
     },
   });
@@ -78,6 +78,7 @@ export function createIssueTools({ run, runDir, gate, logger }) {
       issueKey: "string", commit: "string",
       verdict1: "string", reasons1: "string", needsHuman1: "string", sonar1: "string",
       verdict2: "string", reasons2: "string", needsHuman2: "string", sonar2: "string",
+      pr1: "string", pr2: "string",
     },
     execute: async (a) => {
       const retried = a.verdict2 !== "skipped";
@@ -94,6 +95,8 @@ export function createIssueTools({ run, runDir, gate, logger }) {
         sonar: last.sonar,
         reasons: splitReasons(last.reasons),
         firstRejection: splitReasons(a.reasons1),
+        // A retry that failed locally still leaves the first attempt's pull request open.
+        pr: a.pr2 || a.pr1,
       };
       await finishIssue({ runDir, outcome, logger });
       return { status: outcome.status };
@@ -143,6 +146,7 @@ export function buildIssueWorkflow(tools) {
           needsHuman1: str("nodes.check1.content.needsHuman"), sonar1: str("nodes.check1.content.sonar"),
           verdict2: str("nodes.check2.content.verdict"), reasons2: str("nodes.check2.content.reasons"),
           needsHuman2: str("nodes.check2.content.needsHuman"), sonar2: str("nodes.check2.content.sonar"),
+          pr1: str("nodes.check1.content.pr"), pr2: str("nodes.check2.content.pr"),
         },
       }),
       outputStep("final", { inputFrom: "nodes.record.content" }),

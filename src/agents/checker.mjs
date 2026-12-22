@@ -30,12 +30,12 @@ export async function runChecker({
   issue, base, commit, worktree, testCommand, gate, branch,
   maxDiffLines = MAX_DIFF_LINES, testTimeoutMs, logger,
 }) {
-  const verdict = await decide({ base, commit, worktree, testCommand, gate, branch, maxDiffLines, testTimeoutMs });
+  const verdict = await decide({ issue, base, commit, worktree, testCommand, gate, branch, maxDiffLines, testTimeoutMs });
   await logger?.log("checker", "check.verdict", issue.key, verdict);
   return verdict;
 }
 
-async function decide({ base, commit, worktree, testCommand, gate, branch, maxDiffLines, testTimeoutMs }) {
+async function decide({ issue, base, commit, worktree, testCommand, gate, branch, maxDiffLines, testTimeoutMs }) {
   const numstat = await execGit(worktree, ["diff", "--numstat", `${base}..${commit}`]);
   const files = parseNumstat(numstat.stdout);
   if (files.length === 0) {
@@ -57,12 +57,13 @@ async function decide({ base, commit, worktree, testCommand, gate, branch, maxDi
     return reject([`tests failed (exit ${tests.exitCode}):\n${tail}`]);
   }
 
-  const sonar = await gate.check({ branch });
+  const sonar = await gate.check({ branch, commit, issue, worktree });
+  const extra = { tests: "passed", ...(sonar.pr ? { pr: sonar.pr } : {}) };
   if (!sonar.checked) {
-    return { verdict: "accepted", reasons: [], needsHuman: true, sonar: SONAR_NOT_CHECKED, tests: "passed" };
+    return { verdict: "accepted", reasons: [], needsHuman: true, sonar: SONAR_NOT_CHECKED, ...extra };
   }
   if (sonar.status !== "passed") {
-    return { ...reject([sonar.message]), tests: "passed", sonar: sonar.message };
+    return { ...reject([sonar.message]), sonar: sonar.message, ...extra };
   }
-  return { verdict: "accepted", reasons: [], needsHuman: false, sonar: sonar.message, tests: "passed" };
+  return { verdict: "accepted", reasons: [], needsHuman: false, sonar: sonar.message, ...extra };
 }
