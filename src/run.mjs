@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { runScout } from "./agents/scout.mjs";
 import { writeReport } from "./agents/reporter.mjs";
 import { createRunLogger } from "./log.mjs";
@@ -11,6 +12,9 @@ import { finishIssue, issuePaths, runIssue } from "./workflow.mjs";
 
 export const DEFAULT_MAX_ISSUES = 10;
 export const DEFAULT_MAX_CONSECUTIVE_FAILURES = 3;
+export const DEFAULT_POLL_MINUTES = 15;
+const MS_PER_MINUTE = 60_000;
+const MS_PER_HOUR = 60 * MS_PER_MINUTE;
 
 export function runDirFor(runsDir, runId) {
   return path.join(runsDir, runId);
@@ -30,22 +34,33 @@ function gateFromEnv(env) {
   return createSonarGate(configured ? { mode: "cloud", ...sonar } : { mode: "none" });
 }
 
+/** The end time is fixed once, here, and saved in run.json so a resume cannot move it. */
+function shiftSettings(hours, pollMinutes) {
+  if (hours === undefined) {
+    return {};
+  }
+  return { endsAt: new Date(Date.now() + hours * MS_PER_HOUR).toISOString(), pollMinutes };
+}
+
 /** Creates the run directory, scouts the queue, saves run.json. Returns the run state. */
 export async function createRun({
   runsDir, target, issues, testCommand, tirionCommand = DEFAULT_TIRION_COMMAND,
   maxIssues = DEFAULT_MAX_ISSUES, maxConsecutiveFailures = DEFAULT_MAX_CONSECUTIVE_FAILURES,
-  env = process.env,
+  hours, pollMinutes = DEFAULT_POLL_MINUTES, env = process.env,
 }) {
+  const shift = shiftSettings(hours, pollMinutes);
   const runId = new Date().toISOString().replace(/[:.]/g, "-") + "-" + randomUUID().slice(0, 6);
   const runDir = runDirFor(runsDir, runId);
   const logger = createRunLogger(path.join(runDir, "night-shift.log.jsonl"));
-  await logger.log("cli", "process.start", null, { pid: process.pid, mode: "run" });
+  await logger.log("cli", "process.start", null, { pid: process.pid, mode: "run", ...shift });
 
   const { queue } = await runScout({ source: issues, sonar: sonarFromEnv(env), maxIssues, logger });
   const base = (await execGit(target, ["rev-parse", "HEAD"])).stdout.trim();
   const run = {
     runId, target: path.resolve(target), base, queue, testCommand, tirionCommand,
-    maxConsecutiveFailures,
+    maxIssues, maxConsecutiveFailures, ...shift,
+    // Absolute, so that a resume from another directory can still poll the same file.
+    issues: issues === "sonar" ? issues : path.resolve(issues),
   };
   await writeJsonAtomic(path.join(runDir, "run.json"), run);
   return { run, runDir, logger };
@@ -85,18 +100,66 @@ async function processIssue({ run, runDir, gate, logger, issue }) {
   }
 }
 
-/** Works through the queue in order; finished issues are skipped, so this is safe to call again. */
-export async function processQueue({ run, runDir, logger, gate = gateFromEnv(process.env) }) {
-  let consecutiveFailures = 0;
-  let reason = "queue_done";
-  for (const issue of run.queue) {
-    const outcome = await processIssue({ run, runDir, gate, logger, issue });
-    consecutiveFailures = outcome.status === "accepted" ? 0 : consecutiveFailures + 1;
-    if (consecutiveFailures >= run.maxConsecutiveFailures) {
-      reason = "consecutive_failure_limit";
-      break;
-    }
+const timeLeftMs = (run) => (run.endsAt ? Date.parse(run.endsAt) - Date.now() : Infinity);
+
+/** Re-reads the source and appends issues not queued before, up to the run's issue limit. */
+async function pollSource({ run, runDir, logger, env }) {
+  let found;
+  try {
+    found = await runScout({
+      source: run.issues, sonar: sonarFromEnv(env), logger,
+      excludeKeys: run.queue.map((issue) => issue.key), maxIssues: run.maxIssues - run.queue.length,
+    });
+  } catch (err) {
+    await logger.log("scout", "poll.failed", null, { error: err.message });
+    return;
   }
+  if (found.queue.length === 0) {
+    await logger.log("scout", "poll.idle", null, { loaded: found.totalLoaded, endsAt: run.endsAt });
+    return;
+  }
+  run.queue.push(...found.queue);
+  await writeJsonAtomic(path.join(runDir, "run.json"), run);
+}
+
+/**
+ * Works through the queue in order; finished issues are skipped, so this is safe to call again.
+ * In shift mode it then polls for more until the end time. No issue is started after that time.
+ */
+async function workQueue({ run, runDir, gate, logger, env }) {
+  let consecutiveFailures = 0;
+  let next = 0;
+  for (;;) {
+    for (; next < run.queue.length; next += 1) {
+      const issue = run.queue[next];
+      if (timeLeftMs(run) <= 0 && !(await readJsonIfExists(issuePaths(runDir, issue.key).result))) {
+        return "time_up";
+      }
+      const outcome = await processIssue({ run, runDir, gate, logger, issue });
+      consecutiveFailures = outcome.status === "accepted" ? 0 : consecutiveFailures + 1;
+      if (consecutiveFailures >= run.maxConsecutiveFailures) {
+        return "consecutive_failure_limit";
+      }
+    }
+    if (!run.endsAt) {
+      return "queue_done";
+    }
+    if (run.queue.length >= run.maxIssues) {
+      return "max_issues_reached";
+    }
+    const left = timeLeftMs(run);
+    const interval = run.pollMinutes * MS_PER_MINUTE;
+    if (left <= interval) {
+      await sleep(Math.max(left, 0));
+      return "time_up";
+    }
+    await sleep(interval);
+    await pollSource({ run, runDir, logger, env });
+  }
+}
+
+async function processQueue({ run, runDir, logger, env }) {
+  const reason = await workQueue({ run, runDir, logger, env, gate: gateFromEnv(env) });
   await logger.log("cli", "process.stop", null, { reason });
   const reportPath = await writeReport({ runDir, runId: run.runId });
   return { reason, reportPath };
@@ -104,14 +167,14 @@ export async function processQueue({ run, runDir, logger, gate = gateFromEnv(pro
 
 export async function startRun(options) {
   const { run, runDir, logger } = await createRun(options);
-  const result = await processQueue({ run, runDir, logger, gate: gateFromEnv(options.env ?? process.env) });
+  const result = await processQueue({ run, runDir, logger, env: options.env ?? process.env });
   return { runId: run.runId, ...result };
 }
 
 export async function resumeRun({ runsDir, runId, env = process.env }) {
   const { run, runDir, logger } = await loadRun({ runsDir, runId });
-  await logger.log("cli", "process.resume", null, { pid: process.pid, mode: "resume" });
-  const result = await processQueue({ run, runDir, logger, gate: gateFromEnv(env) });
+  await logger.log("cli", "process.resume", null, { pid: process.pid, mode: "resume", endsAt: run.endsAt });
+  const result = await processQueue({ run, runDir, logger, env });
   return { runId, ...result };
 }
 

@@ -23,7 +23,7 @@ Everything is logged to `runs/<runId>/night-shift.log.jsonl`.
 Node >= 22.18. `npm install`, then:
 
 ```
-node src/cli.mjs run --target <dir> --issues <issues.json|sonar> --test-command '["npm","test"]' [--max-issues N] [--tirion-command '["tirion",...]']
+node src/cli.mjs run --target <dir> --issues <issues.json|sonar> --test-command '["npm","test"]' [--max-issues N] [--hours N [--poll-minutes M]] [--tirion-command '["tirion",...]']
 node src/cli.mjs resume --run <runId>
 node src/cli.mjs report --run <runId>
 ```
@@ -31,18 +31,23 @@ All commands take `--runs-dir` (default `./runs`). `--issues sonar` reads `SONAR
 `SONAR_PROJECT_KEY` from the environment (see `.env.example`). Without them the gate is `none`: the verdict reads
 "tests passed, SonarQube not checked" and the item is listed as needing a human; it is never reported as passed.
 
+**Shift mode:** with `--hours N` (at most 168) the run works through the queue, then re-reads the source every
+`--poll-minutes` (default 15, at most 1440) until the time is up. A poll with nothing new is logged as `poll.idle`, a
+failed one as `poll.failed`. The end time is saved in `run.json`, so `resume` keeps it. No issue is started or resumed
+after it, but one already running is allowed to finish, so a run can end later than the end time. `--max-issues`
+(default 10) counts the whole shift; the run stops once that many issues are done.
+
 The run stops after 3 consecutive non-accepted issues. `TIRION_SESSION_COST_CAP_USD` is passed through to Tirion.
 
 ## Not done yet
-- Shift mode (`--hours`, `--poll-minutes`): the flags are rejected with a clear message.
 - `--publish` (push and pull requests): rejected; nothing is ever pushed.
 - The `cloud` gate checks the project's branch status by name; it has only been tested against a fake `fetch`, not a live SonarQube.
 - Omega prints a one-time warning that tool calls re-run on resume. That is intended: steps are idempotent instead of journaled.
 
 ## Tests
 `npm test` uses `node:test`, no network and no model calls. A fake Tirion (`test/helpers/fake-tirion.mjs`) edits files in a
-temporary git repo. It covers the scout filter, the `none` gate wording, rejection with one retry, and killing a run
-while Fixer is in flight and resuming it.
+temporary git repo. It covers the scout filter, the `none` gate wording, rejection with one retry, killing a run
+while Fixer is in flight and resuming it, and shift mode (polling, idle and failed polls, the end time across a resume).
 
 ## AI tools used
 - Tirion: main builder.

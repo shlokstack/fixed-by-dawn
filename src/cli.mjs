@@ -18,7 +18,7 @@ const OPTIONS = {
 };
 
 const USAGE = `Usage:
-  run --target <dir> --issues <file|sonar> --test-command <json array> [--tirion-command <json array>] [--max-issues N]
+  run --target <dir> --issues <file|sonar> --test-command <json array> [--tirion-command <json array>] [--max-issues N] [--hours N [--poll-minutes M]]
   resume --run <id>
   report --run <id>
   (all take --runs-dir <dir>, default ./runs)`;
@@ -44,10 +44,25 @@ function jsonArray(text, name) {
   return parsed;
 }
 
-function runOptions(values) {
-  if (values.hours !== undefined || values["poll-minutes"] !== undefined) {
-    fail("Shift mode (--hours, --poll-minutes) is not implemented yet");
+function positiveNumber(text, name, max) {
+  const value = Number(text);
+  if (!(value > 0 && value <= max)) {
+    fail(`--${name} must be a number above 0 and at most ${max}`);
   }
+  return value;
+}
+
+function shiftOptions({ hours, "poll-minutes": pollMinutes }) {
+  if (hours === undefined) {
+    return pollMinutes === undefined ? {} : fail("--poll-minutes needs --hours");
+  }
+  return {
+    hours: positiveNumber(hours, "hours", 168),
+    ...(pollMinutes === undefined ? {} : { pollMinutes: positiveNumber(pollMinutes, "poll-minutes", 1440) }),
+  };
+}
+
+function runOptions(values) {
   if (values.publish) {
     fail("--publish is not implemented yet; nothing is pushed");
   }
@@ -56,6 +71,7 @@ function runOptions(values) {
     runsDir: path.resolve(values["runs-dir"]),
     target: path.resolve(need(values, "target")),
     issues: need(values, "issues"),
+    ...shiftOptions(values),
     testCommand: jsonArray(need(values, "test-command"), "test-command"),
     ...(tirion ? { tirionCommand: jsonArray(tirion, "tirion-command") } : {}),
     ...(values["max-issues"] ? { maxIssues: Number(values["max-issues"]) } : {}),

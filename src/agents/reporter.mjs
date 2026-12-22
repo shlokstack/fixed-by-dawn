@@ -27,9 +27,13 @@ export function summarizeLog(entries) {
   }
   crashes += open && entries.length > 0 ? 1 : 0;
 
-  const queued = entries.find((e) => e.event === "scout.queued")?.detail.queued ?? 0;
+  const queuedKeys = new Set(
+    entries.filter((e) => e.event === "scout.queued").flatMap((e) => e.detail.issueKeys),
+  );
   return {
-    queued,
+    queued: queuedKeys.size,
+    notFinished: [...queuedKeys].filter((key) => !finished.has(key)),
+    failedPolls: entries.filter((e) => e.event === "poll.failed"),
     outcomes,
     accepted: outcomes.filter((o) => o.status === "accepted"),
     rejected: outcomes.filter((o) => o.status === "rejected"),
@@ -56,6 +60,9 @@ function needsHumanLines(s) {
   for (const o of [...s.rejected, ...s.failed]) {
     lines.push(bullet(`${o.issueKey}: ${o.status} after ${o.attempts ?? "?"} attempt(s), no fix to merge`));
   }
+  if (s.notFinished.length > 0) {
+    lines.push(bullet(`Queued but not finished: ${s.notFinished.join(", ")}`));
+  }
   if (s.unfinishedProcesses > 0) {
     lines.push(bullet(`${s.unfinishedProcesses} process(es) ended without a clean stop; check the log`));
   }
@@ -69,6 +76,9 @@ function failureLines(s) {
   }
   for (const o of s.accepted.filter((x) => x.firstRejection?.length > 0)) {
     lines.push(bullet(`${o.issueKey}: first attempt rejected (${o.firstRejection.join(" | ")}), accepted on retry`));
+  }
+  for (const poll of s.failedPolls) {
+    lines.push(bullet(`Poll at ${poll.timestamp} failed: ${poll.detail.error}`));
   }
   return lines;
 }
