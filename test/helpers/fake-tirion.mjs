@@ -1,6 +1,7 @@
 // Fake Tirion for tests: reads the task on stdin and edits files in the current worktree.
 // Usage: node fake-tirion.mjs <controlDir>
 // Per-issue behaviour comes from <controlDir>/mode-<key>: good (default) | bad-then-good | always-bad | hang
+// | stopped (edit, exit 1) | stopped-unchanged | stopped-hang (edit, never exit) | crash (edit, exit 1)
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -27,6 +28,20 @@ if (mode === "hang") {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   process.exit(0);
+}
+
+// Stand in for a Tirion run that fails, with or without having edited the file.
+if (mode.startsWith("stopped") || mode === "crash") {
+  if (mode !== "stopped-unchanged") {
+    appendFileSync(file, `// fixed ${key}\n`);
+  }
+  process.stdout.write(mode === "crash" ? "boom\n" : "Completion recovery stopped\n");
+  if (mode === "stopped-hang") {
+    while (existsSync(modeFile)) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  process.exit(1);
 }
 
 if (mode === "always-bad" || (mode === "bad-then-good" && !retry)) {

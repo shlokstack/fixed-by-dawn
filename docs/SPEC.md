@@ -14,7 +14,9 @@ Must work on Windows and Linux. Spawn processes with argument arrays, never `she
    low-risk ones by an allowlist of rules and severity, orders them, returns a queue.
 2. Fixer: makes a git worktree and branch `dawn/<issueKey>` in the target, then runs Tirion there
    through Omega's SubagentSupervisor + createShellSubagentProfile. Timeout 20 minutes.
-   Pass only the environment variables Tirion needs. Commits the change.
+   Pass only the environment variables Tirion needs. Commits the change. If Tirion fails with
+   "Completion recovery stopped" in its output but changed files, logs `fix.unverified`, commits
+   anyway and leaves the decision to the Checker.
 3. Checker: independent of Fixer. Runs the target's test command, rejects empty diffs, changes to
    test files, and diffs over a size limit, then runs the SonarQube gate. Verdict accepted or
    rejected with reasons. A rejection returns to Fixer once with the reasons, then is given up.

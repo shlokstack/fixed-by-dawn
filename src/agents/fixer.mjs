@@ -11,6 +11,8 @@ import { execGit } from "../util/process.mjs";
 
 export const TIRION_TIMEOUT_MS = 20 * 60 * 1000;
 const OUTPUT_TAIL_CHARS = 400;
+// Tirion says this when its own checks cannot run here, even if its edit is fine.
+const UNVERIFIED_PHRASE = "Completion recovery stopped";
 export const DEFAULT_TIRION_COMMAND = Object.freeze([
   "tirion", "--prompt", "-", "--access", "workspace", "--timeout", "1140",
 ]);
@@ -37,6 +39,7 @@ export function buildTask(issue, reasons = []) {
   const lines = [
     "Fix exactly one small SonarQube issue in this repository. Change as little as possible.",
     "Do not edit test files and do not add dependencies.",
+    "Do not run npm or lint commands; the crew runs the tests after you.",
     "Keep runtime behaviour identical: when replacing global isNaN or isFinite, use Number(x) where the argument may not already be a number.",
     `Issue key: ${issue.key}`,
     `Rule: ${issue.rule}`,
@@ -91,8 +94,10 @@ async function runTirion({ worktree, task, command, env, timeoutMs, storeFile })
     const session = await supervisor.start({ task, profile, sandbox });
     const done = await supervisor.wait(session.id);
     const { summary = "", stdout = "", stderr = "", exitCode } = done.result ?? {};
-    const output = `${stdout}\n${stderr}`.trim().slice(-OUTPUT_TAIL_CHARS);
-    return { status: done.status, summary, output, exitCode };
+    const fullOutput = `${stdout}\n${stderr}`.trim();
+    // "failed" only: a timed out or cancelled run is never excused.
+    const unverified = done.status === "failed" && fullOutput.includes(UNVERIFIED_PHRASE);
+    return { status: done.status, summary, output: fullOutput.slice(-OUTPUT_TAIL_CHARS), exitCode, unverified };
   } finally {
     supervisor.dispose();
   }
@@ -132,10 +137,15 @@ export async function runFixer({
     worktree, task: buildTask(issue, reasons), command: tirionCommand, env, timeoutMs,
     storeFile: path.join(runDir, `subagents-${process.pid}.json`),
   });
-  if (run.status !== "succeeded") {
+  const changed = (await gitOut(worktree, ["status", "--porcelain"])) !== "";
+  const unverified = run.unverified && changed;
+  if (run.status !== "succeeded" && !unverified) {
     const output = run.output ? `\nOutput (last ${OUTPUT_TAIL_CHARS} characters): ${run.output}` : "";
     Object.assign(result, { ok: false, error: `Tirion ${run.status}: ${run.summary}${output}` });
-  } else if ((await gitOut(worktree, ["status", "--porcelain"])) !== "") {
+  } else if (changed) {
+    if (unverified) {
+      await log("fix.unverified", { attempt, output: run.output });
+    }
     await execGit(worktree, ["add", "-A"]);
     const message = `fix(${issue.rule}): ${issue.message} [${issue.key}]`;
     await execGit(worktree, [...COMMIT_IDENTITY, "commit", "--no-verify", "-m", message]);
