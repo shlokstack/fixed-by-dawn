@@ -32,7 +32,9 @@ Must work on Windows and Linux. Spawn processes with argument arrays, never `she
   Append only. Log process start, resume (with the step resumed from) and clean stop.
 - Shift mode: `--hours N` keeps working through the queue, then re-polls the source every
   `--poll-minutes` until the time is up. Idle polls are logged honestly as idle. Never fabricate work.
-- Limits: max issues per run, consecutive-failure stop, and TIRION_SESSION_COST_CAP_USD for Tirion.
+- Limits: max issues per run (default 10, 200 in shift mode), consecutive-failure stop, and
+  TIRION_SESSION_COST_CAP_USD for Tirion. A shift never ends early: the failure limit causes a
+  cooldown of one poll interval, and a reached issue limit leaves it idle until the end time.
 
 ## SonarQube gate
 `SonarGate` interface with two implementations: `cloud` (Web API quality gate status; for a pull

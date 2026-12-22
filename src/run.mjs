@@ -11,6 +11,7 @@ import { DEFAULT_TIRION_COMMAND } from "./agents/fixer.mjs";
 import { finishIssue, issuePaths, runIssue } from "./workflow.mjs";
 
 export const DEFAULT_MAX_ISSUES = 10;
+export const DEFAULT_SHIFT_MAX_ISSUES = 200;
 export const DEFAULT_MAX_CONSECUTIVE_FAILURES = 3;
 export const DEFAULT_POLL_MINUTES = 15;
 const MS_PER_MINUTE = 60_000;
@@ -45,8 +46,9 @@ function shiftSettings(hours, pollMinutes) {
 /** Creates the run directory, scouts the queue, saves run.json. Returns the run state. */
 export async function createRun({
   runsDir, target, issues, testCommand, tirionCommand = DEFAULT_TIRION_COMMAND,
-  maxIssues = DEFAULT_MAX_ISSUES, maxConsecutiveFailures = DEFAULT_MAX_CONSECUTIVE_FAILURES,
-  hours, pollMinutes = DEFAULT_POLL_MINUTES, env = process.env,
+  hours, pollMinutes = DEFAULT_POLL_MINUTES,
+  maxIssues = hours === undefined ? DEFAULT_MAX_ISSUES : DEFAULT_SHIFT_MAX_ISSUES,
+  maxConsecutiveFailures = DEFAULT_MAX_CONSECUTIVE_FAILURES, env = process.env,
 }) {
   const shift = shiftSettings(hours, pollMinutes);
   const runId = new Date().toISOString().replace(/[:.]/g, "-") + "-" + randomUUID().slice(0, 6);
@@ -102,8 +104,15 @@ async function processIssue({ run, runDir, gate, logger, issue }) {
 
 const timeLeftMs = (run) => (run.endsAt ? Date.parse(run.endsAt) - Date.now() : Infinity);
 
+/** Waits one poll interval, or less if the end time comes first. */
+const pause = (run) => sleep(Math.max(Math.min(run.pollMinutes * MS_PER_MINUTE, timeLeftMs(run)), 0));
+
 /** Re-reads the source and appends issues not queued before, up to the run's issue limit. */
 async function pollSource({ run, runDir, logger, env }) {
+  if (run.queue.length >= run.maxIssues) {
+    await logger.log("scout", "poll.idle", null, { reason: "issue limit reached", endsAt: run.endsAt });
+    return;
+  }
   let found;
   try {
     found = await runScout({
@@ -122,6 +131,12 @@ async function pollSource({ run, runDir, logger, env }) {
   await writeJsonAtomic(path.join(runDir, "run.json"), run);
 }
 
+/** Shift mode only: rests after repeated failures instead of ending the run. */
+async function coolDown({ run, logger, failures }) {
+  await logger.log("cli", "shift.cooldown", null, { failures, endsAt: run.endsAt });
+  await pause(run);
+}
+
 /**
  * Works through the queue in order; finished issues are skipped, so this is safe to call again.
  * In shift mode it then polls for more until the end time. No issue is started after that time.
@@ -132,28 +147,31 @@ async function workQueue({ run, runDir, gate, logger, env }) {
   for (;;) {
     for (; next < run.queue.length; next += 1) {
       const issue = run.queue[next];
-      if (timeLeftMs(run) <= 0 && !(await readJsonIfExists(issuePaths(runDir, issue.key).result))) {
+      const finished = await readJsonIfExists(issuePaths(runDir, issue.key).result);
+      if (!finished && timeLeftMs(run) <= 0) {
         return "time_up";
       }
       const outcome = await processIssue({ run, runDir, gate, logger, issue });
-      consecutiveFailures = outcome.status === "accepted" ? 0 : consecutiveFailures + 1;
+      // A resumed shift must not cool down again for failures from before the restart.
+      if (!(finished && run.endsAt)) {
+        consecutiveFailures = outcome.status === "accepted" ? 0 : consecutiveFailures + 1;
+      }
       if (consecutiveFailures >= run.maxConsecutiveFailures) {
-        return "consecutive_failure_limit";
+        if (!run.endsAt) {
+          return "consecutive_failure_limit";
+        }
+        await coolDown({ run, logger, failures: consecutiveFailures });
+        consecutiveFailures = 0;
       }
     }
     if (!run.endsAt) {
       return "queue_done";
     }
-    if (run.queue.length >= run.maxIssues) {
-      return "max_issues_reached";
-    }
-    const left = timeLeftMs(run);
-    const interval = run.pollMinutes * MS_PER_MINUTE;
-    if (left <= interval) {
-      await sleep(Math.max(left, 0));
+    const lastWait = timeLeftMs(run) <= run.pollMinutes * MS_PER_MINUTE;
+    await pause(run);
+    if (lastWait) {
       return "time_up";
     }
-    await sleep(interval);
     await pollSource({ run, runDir, logger, env });
   }
 }

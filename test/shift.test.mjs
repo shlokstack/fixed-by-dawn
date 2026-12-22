@@ -48,15 +48,73 @@ test("shift options are validated", async () => {
   await assert.rejects(main([...base, "--hours", "1", "--poll-minutes", "0"]), /--poll-minutes must be/);
 });
 
-test("a shift picks up new issues when it polls, up to the issue limit", async () => {
+test("--max-issues defaults to 200 in a shift, 10 otherwise, and an explicit value wins", async () => {
+  const ws = await makeWorkspace(["AAA"]);
+  await writeIssues(ws, []);
+  const maxIssuesFor = async (name, extra) => {
+    const runsDir = path.join(ws.root, name);
+    await main([
+      "run", "--runs-dir", runsDir, "--target", ws.target, "--issues", ws.issuesFile,
+      "--test-command", JSON.stringify(NO_ERROR_TESTS), ...extra,
+    ], () => {});
+    const [runId] = await readdir(runsDir);
+    return JSON.parse(await readFile(path.join(runsDir, runId, "run.json"), "utf8")).maxIssues;
+  };
+  const shift = ["--hours", String(seconds(0.1).hours)];
+
+  assert.equal(await maxIssuesFor("plain", []), 10);
+  assert.equal(await maxIssuesFor("shift", shift), 200);
+  assert.equal(await maxIssuesFor("explicit", [...shift, "--max-issues", "7"]), 7);
+});
+
+test("without --hours the consecutive-failure limit still ends the run", async () => {
+  const ws = await makeWorkspace(["AAA", "BBB"]);
+  await setMode(ws, "AAA", "always-bad");
+  const { reason } = await startRun(runOptions(ws, { maxConsecutiveFailures: 1 }));
+
+  assert.equal(reason, "consecutive_failure_limit");
+  assert.deepEqual(await tirionCalls(ws), ["AAA", "AAA"]);
+});
+
+test("a shift cools down after repeated failures and carries on", async () => {
+  const ws = await makeWorkspace(["AAA", "BBB"]);
+  await setMode(ws, "AAA", "always-bad");
+  const { runId, reason } = await startRun(runOptions(ws, {
+    hours: seconds(20).hours, pollMinutes: seconds(0.5).minutes, maxConsecutiveFailures: 1,
+  }));
+
+  assert.equal(reason, "time_up");
+  const runDir = path.join(ws.runsDir, runId);
+  assert.equal((await readResult(runDir, "BBB")).status, "accepted");
+  const events = (await readLog(runDir)).map((entry) => entry.event);
+  assert.equal(events.filter((event) => event === "shift.cooldown").length, 1);
+});
+
+test("a cooldown never waits past the end time", async () => {
+  const ws = await makeWorkspace(["AAA"]);
+  await setMode(ws, "AAA", "always-bad");
+  const started = Date.now();
+  const { runId, reason } = await startRun(runOptions(ws, {
+    hours: seconds(10).hours, pollMinutes: 60, maxConsecutiveFailures: 1,
+  }));
+
+  assert.equal(reason, "time_up");
+  assert.ok(Date.now() - started < 60_000, "waited for the whole poll interval");
+  assert.ok((await readLog(path.join(ws.runsDir, runId))).some((entry) => entry.event === "shift.cooldown"));
+});
+
+test("a shift picks up new issues when it polls and stays open at the issue limit", async () => {
   const ws = await makeWorkspace(["AAA", "BBB", "CCC"]);
   await writeIssues(ws, ["AAA"]);
-  const running = startRun(runOptions(ws, { hours: 1, pollMinutes: seconds(0.2).minutes, maxIssues: 2 }));
+  const running = startRun(runOptions(ws, { hours: seconds(20).hours, pollMinutes: seconds(0.2).minutes, maxIssues: 2 }));
   await waitFor(() => logHas(ws, "poll.idle"), "an idle poll");
   await writeIssues(ws, ["AAA", "BBB", "CCC"]);
   const { runId, reason, reportPath } = await running;
 
-  assert.equal(reason, "max_issues_reached");
+  assert.equal(reason, "time_up");
+  const log = await readLog(path.join(ws.runsDir, runId));
+  assert.ok(log.some((entry) => entry.event === "poll.idle" && entry.detail.reason === "issue limit reached"));
+  assert.ok(log.at(-1).timestamp >= log[0].detail.endsAt, "stopped before the end time");
   assert.equal((await readResult(path.join(ws.runsDir, runId), "BBB")).status, "accepted");
   assert.deepEqual(await tirionCalls(ws), ["AAA", "BBB"]);
   assert.match(await readFile(reportPath, "utf8"), /Queued: 2/);

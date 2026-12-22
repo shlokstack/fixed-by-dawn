@@ -21,7 +21,10 @@ const USAGE = `Usage:
   run --target <dir> --issues <file|sonar> --test-command <json array> [--tirion-command <json array>] [--max-issues N] [--hours N [--poll-minutes M]]
   resume --run <id>
   report --run <id>
-  (all take --runs-dir <dir>, default ./runs)`;
+  (all take --runs-dir <dir>, default ./runs)
+  --max-issues defaults to 10, or 200 with --hours.
+  With --hours the run stays open until the time is up: repeated failures cause a pause of one
+  poll interval instead of a stop, and a reached issue limit leaves the shift idle.`;
 
 function fail(message) {
   throw Object.assign(new Error(message), { usage: true });

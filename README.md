@@ -35,9 +35,11 @@ All commands take `--runs-dir` (default `./runs`). `--issues sonar` reads `SONAR
 `--poll-minutes` (default 15, at most 1440) until the time is up. A poll with nothing new is logged as `poll.idle`, a
 failed one as `poll.failed`. The end time is saved in `run.json`, so `resume` keeps it. No issue is started or resumed
 after it, but one already running is allowed to finish, so a run can end later than the end time. `--max-issues`
-(default 10) counts the whole shift; the run stops once that many issues are done.
+(default 200 in a shift, otherwise 10) counts the whole shift; once that many issues are done the shift stays open,
+logging `poll.idle` at each interval, until the end time.
 
-The run stops after 3 consecutive non-accepted issues. `TIRION_SESSION_COST_CAP_USD` is passed through to Tirion.
+Without `--hours` the run stops after 3 consecutive non-accepted issues. A shift does not stop: it logs
+`shift.cooldown`, waits one poll interval (never past the end time), resets the counter and continues. `TIRION_SESSION_COST_CAP_USD` is passed through to Tirion.
 
 ## Not done yet
 - `--publish` (push and pull requests): rejected; nothing is ever pushed.
