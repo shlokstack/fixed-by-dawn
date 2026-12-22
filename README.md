@@ -24,6 +24,7 @@ Node >= 22.18. `npm install`, then:
 
 ```
 node src/cli.mjs run --target <dir> --issues <issues.json|sonar> --test-command '["npm","test"]' [--max-issues N] [--hours N [--poll-minutes M]] [--pace-minutes M] [--tirion-command '["tirion",...]']
+     [--publish --repo owner/name --sonar-project <key> [--scanner-command <json array> --sonar-organization <key>]]
 node src/cli.mjs resume --run <runId>
 node src/cli.mjs report --run <runId>
 ```
@@ -39,6 +40,15 @@ request on your own fork. Optional: `--gh-command <json array>` (default `["gh"]
 (`--force-with-lease`) and a pull request is opened, or the open one reused. A passing quality gate accepts the fix; a
 failing one sends its conditions back to Fixer. If the check cannot complete (push, `gh`, API error or timeout), the
 item reads "tests passed, SonarQube not checked" and needs a human. Nothing is merged.
+
+**Own scanner:** if SonarQube Cloud's automatic analysis does not scan your pull requests, add
+`--scanner-command '["node","/path/to/sonar-scanner.js"]' --sonar-organization <key>` (both saved in `run.json`).
+After the pull request exists, the official scanner runs in the worktree with `-Dsonar.sources=src`, its working
+directory under `runs/<runId>/scanner/`, and a 10 minute limit; then the quality gate is awaited as above. Use
+absolute paths in the command. The scanner reads `SONAR_TOKEN` from the environment; the token is never passed as
+an argument. A non-zero exit counts as "not checked" and the last 400 characters of output are logged.
+
+The target's test command never gets `SONAR_TOKEN` in its environment.
 
 **Pacing:** `--pace-minutes M` (default 0, at most 1440) keeps a shift within model usage limits: the next issue
 starts no sooner than M minutes after the previous one started. Each wait is logged as `pace.wait`, never goes past

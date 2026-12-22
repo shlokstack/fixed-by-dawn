@@ -21,6 +21,12 @@ export function parseNumstat(output) {
   });
 }
 
+/** The tests run code the agent edited, so they must not see the SonarQube token. */
+function testEnv(source = process.env) {
+  // Compared in upper case because Windows environment names ignore case.
+  return Object.fromEntries(Object.entries(source).filter(([name]) => name.toUpperCase() !== "SONAR_TOKEN"));
+}
+
 function reject(reasons) {
   return { verdict: "rejected", reasons, needsHuman: false, sonar: "", tests: "" };
 }
@@ -51,7 +57,7 @@ async function decide({ issue, base, commit, worktree, testCommand, gate, branch
   }
 
   const [command, ...args] = testCommand;
-  const tests = await execCommand(command, args, { cwd: worktree, timeoutMs: testTimeoutMs });
+  const tests = await execCommand(command, args, { cwd: worktree, env: testEnv(), timeoutMs: testTimeoutMs });
   if (tests.exitCode !== 0) {
     const tail = `${tests.stdout}\n${tests.stderr}`.trim().split(/\r?\n/).slice(-15).join("\n");
     return reject([`tests failed (exit ${tests.exitCode}):\n${tail}`]);

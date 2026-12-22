@@ -1,5 +1,8 @@
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { safeName } from "./agents/fixer.mjs";
 import { createCloudSonarGate, fetchSonarPullRequests } from "./sonar/gate.mjs";
+import { runScanner } from "./sonar/scanner.mjs";
 import { execCommand, execGit } from "./util/process.mjs";
 
 export const DEFAULT_SONAR_HOST = "https://sonarcloud.io";
@@ -73,12 +76,33 @@ async function waitForAnalysis({ sonar, number, commit, waitMs, pollMs }) {
   }
 }
 
+/** Analyses the pull request ourselves, for projects whose automatic analysis skips pull requests. */
+async function scanPullRequest({ settings, sonar, env, runDir }, { number, branch, commit, issue, worktree }) {
+  await runScanner({
+    command: settings.scannerCommand,
+    cwd: worktree,
+    env,
+    properties: {
+      "host.url": sonar.baseUrl,
+      organization: settings.sonarOrganization,
+      projectKey: sonar.projectKey,
+      sources: "src",
+      "pullrequest.key": number,
+      "pullrequest.branch": branch,
+      "pullrequest.base": settings.baseBranch,
+      "scm.revision": commit,
+      // Outside the worktree, so scanner files never end up in a fix.
+      "working.directory": path.resolve(runDir, "scanner", safeName(issue.key)),
+    },
+  });
+}
+
 /**
  * The SonarQube gate for --publish: pushes the fix branch, opens or reuses its pull request
- * and reads the quality gate of that pull request. Never merges. Anything that stops the check
+ * (scanning it if a scanner command is set) and reads the quality gate of that pull request. Never merges. Anything that stops the check
  * from completing is reported as not checked, never as passed.
  */
-export function createPublishGate({ settings, env, logger, fetchImpl = fetch, localOrigin, pollMs = DEFAULT_POLL_MS }) {
+export function createPublishGate({ settings, env, logger, runDir, fetchImpl = fetch, localOrigin, pollMs = DEFAULT_POLL_MS }) {
   const sonar = {
     baseUrl: env.SONAR_HOST_URL || DEFAULT_SONAR_HOST,
     token: env.SONAR_TOKEN,
@@ -99,6 +123,10 @@ export function createPublishGate({ settings, env, logger, fetchImpl = fetch, lo
         const { number, url, reused } = await ensurePullRequest(settings, { cwd: worktree, branch, rule: issue.rule });
         pr = url;
         await log("publish.pr", { number, url, reused });
+        if (settings.scannerCommand) {
+          await scanPullRequest({ settings, sonar, env, runDir }, { number, branch, commit, issue, worktree });
+          await log("publish.scanned", { number, commit });
+        }
         await waitForAnalysis({ sonar, number, commit, waitMs: settings.sonarWaitMinutes * 60_000, pollMs });
         const result = await gate.check({ pullRequest: number });
         if (result.status === "error") {

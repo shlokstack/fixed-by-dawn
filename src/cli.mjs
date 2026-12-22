@@ -21,11 +21,14 @@ const OPTIONS = {
   "gh-command": { type: "string" },
   "base-branch": { type: "string" },
   "sonar-wait-minutes": { type: "string" },
+  "scanner-command": { type: "string" },
+  "sonar-organization": { type: "string" },
 };
 
 const USAGE = `Usage:
   run --target <dir> --issues <file|sonar> --test-command <json array> [--tirion-command <json array>] [--max-issues N] [--hours N [--poll-minutes M]] [--pace-minutes M]
-      [--publish --repo <owner/name> --sonar-project <key> [--gh-command <json array>] [--base-branch B] [--sonar-wait-minutes M]]
+      [--publish --repo <owner/name> --sonar-project <key> [--gh-command <json array>] [--base-branch B] [--sonar-wait-minutes M]
+       [--scanner-command <json array> --sonar-organization <key>]]
   resume --run <id>
   report --run <id>
   (all take --runs-dir <dir>, default ./runs)
@@ -84,7 +87,21 @@ function paceOptions({ "pace-minutes": text }) {
   return { paceMinutes: value };
 }
 
-const PUBLISH_ONLY = ["repo", "sonar-project", "gh-command", "base-branch", "sonar-wait-minutes"];
+const PUBLISH_ONLY = [
+  "repo", "sonar-project", "gh-command", "base-branch", "sonar-wait-minutes", "scanner-command", "sonar-organization",
+];
+
+function scannerOptions(values) {
+  const scanner = values["scanner-command"];
+  const organization = values["sonar-organization"];
+  return {
+    ...(scanner === undefined ? {} : {
+      scannerCommand: jsonArray(scanner, "scanner-command"),
+      sonarOrganization: need(values, "sonar-organization"),
+    }),
+    ...(organization === undefined ? {} : { sonarOrganization: organization }),
+  };
+}
 
 function publishOptions(values) {
   if (!values.publish) {
@@ -104,6 +121,7 @@ function publishOptions(values) {
       ghCommand: gh === undefined ? ["gh"] : jsonArray(gh, "gh-command"),
       baseBranch: values["base-branch"] ?? "master",
       sonarWaitMinutes: wait === undefined ? 10 : positiveNumber(wait, "sonar-wait-minutes", 1440),
+      ...scannerOptions(values),
     },
   };
 }

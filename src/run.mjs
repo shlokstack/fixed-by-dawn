@@ -201,7 +201,7 @@ async function workQueue({ run, runDir, gate, logger, env }) {
 
 async function processQueue({ run, runDir, logger, env, publishDeps }) {
   const gate = run.publish
-    ? createPublishGate({ ...publishDeps, settings: run.publish, env, logger })
+    ? createPublishGate({ ...publishDeps, settings: run.publish, env, logger, runDir })
     : gateFromEnv(env);
   const reason = await workQueue({ run, runDir, logger, env, gate });
   await logger.log("cli", "process.stop", null, { reason });

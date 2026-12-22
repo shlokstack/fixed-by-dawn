@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -11,7 +11,9 @@ import {
 } from "./helpers/fixture.mjs";
 
 const FAKE_GH = path.join(path.dirname(fileURLToPath(import.meta.url)), "helpers", "fake-gh.mjs");
+const FAKE_SCANNER = path.join(path.dirname(FAKE_GH), "fake-scanner.mjs");
 const REPO = "me/fork";
+const TOKEN = "secret-sonar-token";
 
 async function makePublishWorkspace(keys) {
   const ws = await makeWorkspace(keys);
@@ -129,6 +131,79 @@ test("publish settings are saved in run.json and kept by resume", async () => {
   assert.deepEqual(run.publish, opts.publish);
   await resumeRun({ runsDir: ws.runsDir, runId, env: {}, publishDeps: opts.publishDeps });
   await assert.rejects(resumeRun({ runsDir: ws.runsDir, runId, env: {} }), /Refusing to publish/);
+});
+
+const scannerOptions = (ws, fetchImpl) => ({
+  ...options(ws, fetchImpl, { scannerCommand: [process.execPath, FAKE_SCANNER, ws.control], sonarOrganization: "org" }),
+  env: { SONAR_TOKEN: TOKEN },
+});
+
+const scannerCalls = async (ws) =>
+  (await readFile(path.join(ws.control, "scanner.log"), "utf8")).trim().split("\n").map((line) => JSON.parse(line));
+
+test("the scanner analyses the pull request from the worktree, without the token in its arguments", async () => {
+  const ws = await makePublishWorkspace(["AAA"]);
+  const sonar = fakeSonar(ws, "AAA", [{ status: "OK" }]);
+  const { runId } = await startRun(scannerOptions(ws, sonar.fetchImpl));
+  const runDir = path.join(ws.runsDir, runId);
+
+  const result = await readResult(runDir, "AAA");
+  assert.equal(result.sonar, "SonarQube quality gate passed (PR 1)");
+  const [call] = await scannerCalls(ws);
+  assert.deepEqual(call.args, [
+    "-Dsonar.host.url=https://sonarcloud.io",
+    "-Dsonar.organization=org",
+    "-Dsonar.projectKey=proj",
+    "-Dsonar.sources=src",
+    "-Dsonar.pullrequest.key=1",
+    "-Dsonar.pullrequest.branch=dawn/AAA",
+    "-Dsonar.pullrequest.base=master",
+    `-Dsonar.scm.revision=${result.commit}`,
+    `-Dsonar.working.directory=${path.join(runDir, "scanner", "AAA")}`,
+  ]);
+  assert.equal(await realpath(call.cwd), await realpath(path.join(runDir, "worktrees", "AAA")));
+  assert.equal(call.hasToken, true);
+});
+
+test("a failed scan is not checked, logs the masked end of its output and skips the gate", async () => {
+  const ws = await makePublishWorkspace(["AAA"]);
+  await writeFile(path.join(ws.control, "scanner-fails"), "");
+  const sonar = fakeSonar(ws, "AAA", []);
+  const { runId } = await startRun(scannerOptions(ws, sonar.fetchImpl));
+  const runDir = path.join(ws.runsDir, runId);
+
+  const result = await readResult(runDir, "AAA");
+  assert.equal(result.sonar, "tests passed, SonarQube not checked");
+  assert.equal(result.needsHuman, true);
+  assert.deepEqual(sonar.urls, []);
+  const { error } = (await readLog(runDir)).find((e) => e.event === "publish.unchecked").detail;
+  assert.match(error, /exit 2.*token=\*\*\* SCAN-END$/s);
+  assert.doesNotMatch(error, /x{400}/);
+  assert.doesNotMatch(await readFile(path.join(runDir, "night-shift.log.jsonl"), "utf8"), new RegExp(TOKEN));
+});
+
+test("the target's test command cannot read SONAR_TOKEN", async (t) => {
+  const before = process.env.SONAR_TOKEN;
+  process.env.SONAR_TOKEN = TOKEN;
+  t.after(() => {
+    if (before === undefined) {
+      delete process.env.SONAR_TOKEN;
+    } else {
+      process.env.SONAR_TOKEN = before;
+    }
+  });
+  const ws = await makeWorkspace(["AAA"]);
+  const testCommand = [process.execPath, "-e", "process.exit(process.env.SONAR_TOKEN ? 1 : 0)"];
+  const { runId } = await startRun({ ...options(ws), testCommand, publish: undefined });
+  assert.equal((await readResult(path.join(ws.runsDir, runId), "AAA")).status, "accepted");
+});
+
+test("the CLI checks the scanner options", async () => {
+  const base = ["run", "--target", ".", "--issues", "x.json", "--test-command", '["node"]'];
+  const publish = [...base, "--publish", "--repo", REPO, "--sonar-project", "proj"];
+  await assert.rejects(main([...publish, "--scanner-command", '["node"]']), /Missing --sonar-organization/);
+  await assert.rejects(main([...publish, "--scanner-command", "node", "--sonar-organization", "o"]), /JSON array/);
+  await assert.rejects(main([...base, "--scanner-command", '["node"]']), /--scanner-command needs --publish/);
 });
 
 test("the CLI requires --repo and --sonar-project with --publish", async () => {
