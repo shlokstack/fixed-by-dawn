@@ -1,7 +1,7 @@
 {
   "name": "debt-collector",
   "version": "1.0.0",
-  "description": "Built for WeMakeDevs' Night Shift hackathon with Tirion and Omega: an overnight agent crew that fixes small SonarQube issues.",
+  "description": "An overnight agent crew that fixes small code quality issues, one tested branch per issue.",
   "type": "module",
   "bin": {
     "debt-collector": "src/cli.mjs"
