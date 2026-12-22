@@ -32,6 +32,8 @@ Must work on Windows and Linux. Spawn processes with argument arrays, never `she
   Append only. Log process start, resume (with the step resumed from) and clean stop.
 - Shift mode: `--hours N` keeps working through the queue, then re-polls the source every
   `--poll-minutes` until the time is up. Idle polls are logged honestly as idle. Never fabricate work.
+- Pacing: `--pace-minutes M` (default 0) spaces issue starts at least M minutes apart, never waiting
+  past the end time. Saved in run.json; each wait is logged as `pace.wait`.
 - Limits: max issues per run (default 10, 200 in shift mode), consecutive-failure stop, and
   TIRION_SESSION_COST_CAP_USD for Tirion. A shift never ends early: the failure limit causes a
   cooldown of one poll interval, and a reached issue limit leaves it idle until the end time.
@@ -43,7 +45,7 @@ the verdict is then "tests passed, SonarQube not checked" and the item is listed
 Pushing and opening PRs happens only with an explicit `--publish` flag, off by default.
 
 ## CLI (src/cli.mjs)
-`run --target <dir> --issues <file|sonar> --test-command <json array> [--hours N] [--publish]`,
+`run --target <dir> --issues <file|sonar> --test-command <json array> [--hours N] [--pace-minutes M] [--publish]`,
 `resume --run <id>`, `report --run <id>`.
 
 ## Tests

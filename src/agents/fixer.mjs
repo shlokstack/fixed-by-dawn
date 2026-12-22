@@ -36,6 +36,7 @@ export function buildTask(issue, reasons = []) {
   const lines = [
     "Fix exactly one small SonarQube issue in this repository. Change as little as possible.",
     "Do not edit test files and do not add dependencies.",
+    "Keep runtime behaviour identical: when replacing global isNaN or isFinite, use Number(x) where the argument may not already be a number.",
     `Issue key: ${issue.key}`,
     `Rule: ${issue.rule}`,
     `File: ${issue.component}${issue.line ? `:${issue.line}` : ""}`,

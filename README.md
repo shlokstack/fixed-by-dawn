@@ -23,13 +23,18 @@ Everything is logged to `runs/<runId>/night-shift.log.jsonl`.
 Node >= 22.18. `npm install`, then:
 
 ```
-node src/cli.mjs run --target <dir> --issues <issues.json|sonar> --test-command '["npm","test"]' [--max-issues N] [--hours N [--poll-minutes M]] [--tirion-command '["tirion",...]']
+node src/cli.mjs run --target <dir> --issues <issues.json|sonar> --test-command '["npm","test"]' [--max-issues N] [--hours N [--poll-minutes M]] [--pace-minutes M] [--tirion-command '["tirion",...]']
 node src/cli.mjs resume --run <runId>
 node src/cli.mjs report --run <runId>
 ```
 All commands take `--runs-dir` (default `./runs`). `--issues sonar` reads `SONAR_HOST_URL`, `SONAR_TOKEN` and
 `SONAR_PROJECT_KEY` from the environment (see `.env.example`). Without them the gate is `none`: the verdict reads
 "tests passed, SonarQube not checked" and the item is listed as needing a human; it is never reported as passed.
+
+**Pacing:** `--pace-minutes M` (default 0, at most 1440) keeps a shift within model usage limits: the next issue
+starts no sooner than M minutes after the previous one started. Each wait is logged as `pace.wait`, never goes past
+the end time, and there is none after the last queued issue without `--hours`. The setting is saved in `run.json`;
+after a `resume`, issues that had already finished cause no wait.
 
 **Shift mode:** with `--hours N` (at most 168) the run works through the queue, then re-reads the source every
 `--poll-minutes` (default 15, at most 1440) until the time is up. A poll with nothing new is logged as `poll.idle`, a

@@ -14,15 +14,17 @@ const OPTIONS = {
   "max-issues": { type: "string" },
   hours: { type: "string" },
   "poll-minutes": { type: "string" },
+  "pace-minutes": { type: "string" },
   publish: { type: "boolean", default: false },
 };
 
 const USAGE = `Usage:
-  run --target <dir> --issues <file|sonar> --test-command <json array> [--tirion-command <json array>] [--max-issues N] [--hours N [--poll-minutes M]]
+  run --target <dir> --issues <file|sonar> --test-command <json array> [--tirion-command <json array>] [--max-issues N] [--hours N [--poll-minutes M]] [--pace-minutes M]
   resume --run <id>
   report --run <id>
   (all take --runs-dir <dir>, default ./runs)
   --max-issues defaults to 10, or 200 with --hours.
+  --pace-minutes (default 0) is the minimum time from the start of one issue to the start of the next.
   With --hours the run stays open until the time is up: repeated failures cause a pause of one
   poll interval instead of a stop, and a reached issue limit leaves the shift idle.`;
 
@@ -65,6 +67,17 @@ function shiftOptions({ hours, "poll-minutes": pollMinutes }) {
   };
 }
 
+function paceOptions({ "pace-minutes": text }) {
+  if (text === undefined) {
+    return {};
+  }
+  const value = Number(text);
+  if (text.trim() === "" || !(value >= 0 && value <= 1440)) {
+    fail("--pace-minutes must be a number from 0 to 1440");
+  }
+  return { paceMinutes: value };
+}
+
 function runOptions(values) {
   if (values.publish) {
     fail("--publish is not implemented yet; nothing is pushed");
@@ -75,6 +88,7 @@ function runOptions(values) {
     target: path.resolve(need(values, "target")),
     issues: need(values, "issues"),
     ...shiftOptions(values),
+    ...paceOptions(values),
     testCommand: jsonArray(need(values, "test-command"), "test-command"),
     ...(tirion ? { tirionCommand: jsonArray(tirion, "tirion-command") } : {}),
     ...(values["max-issues"] ? { maxIssues: Number(values["max-issues"]) } : {}),

@@ -19,6 +19,7 @@ export const DEFAULT_ALLOWED_RULES = Object.freeze([
   "javascript:S6582", // Optional chaining
   "javascript:S6660", // Unnecessary else after return
   "javascript:S7764", // Prefer globalThis
+  "javascript:S7773", // Prefer Number.parseInt, Number.isNaN etc.
   "typescript:S1128",
   "typescript:S1481",
   "typescript:S1854",

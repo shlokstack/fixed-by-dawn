@@ -46,7 +46,7 @@ function shiftSettings(hours, pollMinutes) {
 /** Creates the run directory, scouts the queue, saves run.json. Returns the run state. */
 export async function createRun({
   runsDir, target, issues, testCommand, tirionCommand = DEFAULT_TIRION_COMMAND,
-  hours, pollMinutes = DEFAULT_POLL_MINUTES,
+  hours, pollMinutes = DEFAULT_POLL_MINUTES, paceMinutes = 0,
   maxIssues = hours === undefined ? DEFAULT_MAX_ISSUES : DEFAULT_SHIFT_MAX_ISSUES,
   maxConsecutiveFailures = DEFAULT_MAX_CONSECUTIVE_FAILURES, env = process.env,
 }) {
@@ -60,7 +60,7 @@ export async function createRun({
   const base = (await execGit(target, ["rev-parse", "HEAD"])).stdout.trim();
   const run = {
     runId, target: path.resolve(target), base, queue, testCommand, tirionCommand,
-    maxIssues, maxConsecutiveFailures, ...shift,
+    maxIssues, maxConsecutiveFailures, paceMinutes, ...shift,
     // Absolute, so that a resume from another directory can still poll the same file.
     issues: issues === "sonar" ? issues : path.resolve(issues),
   };
@@ -107,6 +107,19 @@ const timeLeftMs = (run) => (run.endsAt ? Date.parse(run.endsAt) - Date.now() : 
 /** Waits one poll interval, or less if the end time comes first. */
 const pause = (run) => sleep(Math.max(Math.min(run.pollMinutes * MS_PER_MINUTE, timeLeftMs(run)), 0));
 
+/** Waits until `notBefore`, never past the end time. Returns true if the time is then up. */
+async function holdForPace({ run, logger, issue, notBefore }) {
+  const left = timeLeftMs(run);
+  const due = notBefore - Date.now();
+  const waitMs = Math.min(due, left);
+  if (waitMs > 0) {
+    await logger.log("cli", "pace.wait", issue.key, { waitMs, endsAt: run.endsAt });
+    await sleep(waitMs);
+  }
+  // `due >= left` also covers a timer that fires a moment before the end time.
+  return due >= left || timeLeftMs(run) <= 0;
+}
+
 /** Re-reads the source and appends issues not queued before, up to the run's issue limit. */
 async function pollSource({ run, runDir, logger, env }) {
   if (run.queue.length >= run.maxIssues) {
@@ -144,12 +157,17 @@ async function coolDown({ run, logger, failures }) {
 async function workQueue({ run, runDir, gate, logger, env }) {
   let consecutiveFailures = 0;
   let next = 0;
+  // Earliest start of the next issue. Issues finished before a resume do not move it.
+  let notBefore = 0;
   for (;;) {
     for (; next < run.queue.length; next += 1) {
       const issue = run.queue[next];
       const finished = await readJsonIfExists(issuePaths(runDir, issue.key).result);
-      if (!finished && timeLeftMs(run) <= 0) {
-        return "time_up";
+      if (!finished) {
+        if (await holdForPace({ run, logger, issue, notBefore })) {
+          return "time_up";
+        }
+        notBefore = Date.now() + (run.paceMinutes ?? 0) * MS_PER_MINUTE;
       }
       const outcome = await processIssue({ run, runDir, gate, logger, issue });
       // A resumed shift must not cool down again for failures from before the restart.
