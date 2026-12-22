@@ -1,0 +1,90 @@
+#!/usr/bin/env node
+import { parseArgs } from "node:util";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { reportRun, resumeRun, startRun } from "./run.mjs";
+
+const OPTIONS = {
+  target: { type: "string" },
+  issues: { type: "string" },
+  "test-command": { type: "string" },
+  "tirion-command": { type: "string" },
+  "runs-dir": { type: "string", default: "runs" },
+  run: { type: "string" },
+  "max-issues": { type: "string" },
+  hours: { type: "string" },
+  "poll-minutes": { type: "string" },
+  publish: { type: "boolean", default: false },
+};
+
+const USAGE = `Usage:
+  run --target <dir> --issues <file|sonar> --test-command <json array> [--tirion-command <json array>] [--max-issues N]
+  resume --run <id>
+  report --run <id>
+  (all take --runs-dir <dir>, default ./runs)`;
+
+function fail(message) {
+  throw Object.assign(new Error(message), { usage: true });
+}
+
+function need(values, name) {
+  return values[name] ?? fail(`Missing --${name}`);
+}
+
+function jsonArray(text, name) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    fail(`--${name} must be a JSON array of strings`);
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every((x) => typeof x === "string")) {
+    fail(`--${name} must be a non-empty JSON array of strings`);
+  }
+  return parsed;
+}
+
+function runOptions(values) {
+  if (values.hours !== undefined || values["poll-minutes"] !== undefined) {
+    fail("Shift mode (--hours, --poll-minutes) is not implemented yet");
+  }
+  if (values.publish) {
+    fail("--publish is not implemented yet; nothing is pushed");
+  }
+  const tirion = values["tirion-command"];
+  return {
+    runsDir: path.resolve(values["runs-dir"]),
+    target: path.resolve(need(values, "target")),
+    issues: need(values, "issues"),
+    testCommand: jsonArray(need(values, "test-command"), "test-command"),
+    ...(tirion ? { tirionCommand: jsonArray(tirion, "tirion-command") } : {}),
+    ...(values["max-issues"] ? { maxIssues: Number(values["max-issues"]) } : {}),
+  };
+}
+
+export async function main(argv, out = console.log) {
+  const [command, ...rest] = argv;
+  const { values } = parseArgs({ args: rest, options: OPTIONS });
+  const runsDir = path.resolve(values["runs-dir"]);
+  if (command === "run") {
+    const result = await startRun(runOptions(values));
+    out(`Run ${result.runId} stopped (${result.reason}). Report: ${result.reportPath}`);
+  } else if (command === "resume") {
+    const result = await resumeRun({ runsDir, runId: need(values, "run") });
+    out(`Run ${result.runId} stopped (${result.reason}). Report: ${result.reportPath}`);
+  } else if (command === "report") {
+    out(await reportRun({ runsDir, runId: need(values, "run") }));
+  } else {
+    fail(`Unknown command ${command ?? "(none)"}`);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main(process.argv.slice(2)).catch((err) => {
+    console.error(err.message);
+    if (err.usage || err.code?.startsWith("ERR_PARSE_ARGS")) {
+      console.error(USAGE);
+    }
+    process.exitCode = err.usage || err.code?.startsWith("ERR_PARSE_ARGS") ? 2 : 1;
+  });
+}

@@ -2,5 +2,7 @@ node_modules/
 .env
 .omega/
 work/
+runs/*/worktrees/
+runs/*/subagents-*.json
 coverage/
 *.tmp

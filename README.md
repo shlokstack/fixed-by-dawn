@@ -1,0 +1,50 @@
+# Debt Collector
+
+An overnight crew of [Omega](https://www.npmjs.com/package/@future-agi/omega-core) agents that fixes small
+SonarQube issues in a target repo. Every code change is made by Tirion (`tirion --prompt`) on its own branch
+`debt/<issueKey>` in a git worktree. A change is accepted only after the target's tests and a SonarQube check
+pass. Nothing is merged, pushed or published: a human merges. See `docs/SPEC.md`.
+
+## Crew
+- **Scout** (`src/agents/scout.mjs`): loads open issues (SonarQube API or a JSON file), keeps low-risk ones by rule and severity.
+- **Fixer** (`src/agents/fixer.mjs`): worktree + branch, runs Tirion via Omega's `SubagentSupervisor` (20 minute timeout), commits.
+- **Checker** (`src/agents/checker.mjs`): rejects empty diffs, test-file changes and large diffs, runs the target's tests, then the SonarQube gate.
+  A rejection goes back to Fixer once with the reasons, then is given up.
+- **Reporter** (`src/agents/reporter.mjs`): writes `runs/<runId>/morning-report.md` from the log only; numbers are computed by code.
+
+Each issue runs as an Omega workflow (`fix1 -> check1 -> fix2 -> check2 -> record`). Every checkpoint is saved
+atomically to `runs/<runId>/checkpoints/`, so `resume` continues where a killed process stopped. The step in flight at
+the crash runs again, so Fixer is idempotent (it resets its worktree to the base commit before each Tirion run).
+Everything is logged to `runs/<runId>/night-shift.log.jsonl`.
+
+## Use
+Node >= 22.18. `npm install`, then:
+
+```
+node src/cli.mjs run --target <dir> --issues <issues.json|sonar> --test-command '["npm","test"]' [--max-issues N] [--tirion-command '["tirion",...]']
+node src/cli.mjs resume --run <runId>
+node src/cli.mjs report --run <runId>
+```
+All commands take `--runs-dir` (default `./runs`). `--issues sonar` reads `SONAR_HOST_URL`, `SONAR_TOKEN` and
+`SONAR_PROJECT_KEY` from the environment (see `.env.example`). Without them the gate is `none`: the verdict reads
+"tests passed, SonarQube not checked" and the item is listed as needing a human; it is never reported as passed.
+
+The run stops after 3 consecutive non-accepted issues. `TIRION_SESSION_COST_CAP_USD` is passed through to Tirion.
+
+## Not done yet
+- Shift mode (`--hours`, `--poll-minutes`): the flags are rejected with a clear message.
+- `--publish` (push and pull requests): rejected; nothing is ever pushed.
+- The `cloud` gate checks the project's branch status by name; it has only been tested against a fake `fetch`, not a live SonarQube.
+- Omega prints a one-time warning that tool calls re-run on resume. That is intended: steps are idempotent instead of journaled.
+
+## Tests
+`npm test` uses `node:test`, no network and no model calls. A fake Tirion (`test/helpers/fake-tirion.mjs`) edits files in a
+temporary git repo. It covers the scout filter, the `none` gate wording, rejection with one retry, and killing a run
+while Fixer is in flight and resuming it.
+
+## AI tools used
+- Tirion: main builder.
+- Claude: planning, setup and review.
+
+## License
+MIT
