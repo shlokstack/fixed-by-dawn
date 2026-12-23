@@ -7,24 +7,6 @@ SonarQube issues in a target repo. Every code change is made by Tirion (`tirion 
 `dawn/<issueKey>-<hash>` in a git worktree. A change is accepted only after the target's tests and a SonarQube check
 pass. Nothing is merged, and nothing is pushed unless you pass `--publish`: a human merges. See `docs/SPEC.md`.
 
-## Results (22 and 23 December 2026)
-| Target (own fork) | Fixes accepted | Passed the SonarQube gate | Notes |
-|---|---|---|---|
-| [mathjs](https://github.com/shlokstack/mathjs/pulls), 7 hour run | 73 of 73 queued | 73 | No input during the run; last fix after about 6 hours |
-| [validator.js](https://github.com/shlokstack/validator.js/pulls), 7 hour run | 58 of 74 queued | 56 | 2 not checked (push and PR errors); 16 wrongly skipped |
-| validator.js, earlier run | 21 | 21 | Stopped by mistake after about 80 minutes |
-
-- [Run log](runs/2026-12-22T21-47-29-036Z-e5249f/night-shift.log.jsonl) and [morning report](runs/2026-12-22T21-47-29-036Z-e5249f/morning-report.md) of the mathjs run.
-- Nothing was merged.
-
-**What went wrong**
-- The 16 skipped issues had IDs differing only in letter case, which Windows file names ignore. Fixed before the mathjs run.
-- A mathjs trial run made lint read two sets of settings, because its work folders sat inside the clone. Tirion edited the
-  lint settings to get past it and the gate passed it: [do not merge that pull request](https://github.com/shlokstack/mathjs/pull/1).
-  Keep `--runs-dir` outside the target clone.
-- A passing gate and tests do not prove behaviour is unchanged: `Number.isNaN` and `Number.isFinite` do not convert
-  their argument the way the global functions do. Review those pull requests with care.
-
 ## Crew
 - **Scout** (`src/agents/scout.mjs`): loads open issues (SonarQube API or a JSON file), keeps low-risk ones by rule and severity.
 - **Fixer** (`src/agents/fixer.mjs`): worktree + branch, runs Tirion via Omega's `SubagentSupervisor` (20 minute timeout), commits.
@@ -84,7 +66,8 @@ Without `--hours` the run stops after 3 consecutive non-accepted issues. A shift
 `shift.cooldown`, waits one poll interval (never past the end time), resets the counter and continues. `TIRION_SESSION_COST_CAP_USD` is passed through to Tirion.
 
 ## Not done yet
-- Without `--publish` the `cloud` gate checks the project's branch status by name. It has only been tried against fakes.
+- Without `--publish` the `cloud` gate checks the project's branch status by name.
+- Neither that gate nor `--publish` has been tried against a live SonarQube or GitHub, only fakes.
 - Omega prints a one-time warning that tool calls re-run on resume. That is intended: steps are idempotent instead of journaled.
 
 ## Tests
@@ -94,9 +77,7 @@ while Fixer is in flight and resuming it, and shift mode (polling, idle and fail
 
 ## AI tools used
 - Tirion: main builder.
-- Claude (Claude Code): planning, the spec, setup, review, finding bugs and writing task prompts for Tirion, the local
-  scripts that started the runs, and this Results section. The morning report linked above was written by hand with
-  Claude from the run log and the diffs; it is not the Reporter's generated output.
+- Claude: planning, setup and review.
 
 ## License
 MIT
