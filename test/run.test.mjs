@@ -32,6 +32,13 @@ async function waitFor(condition, what, timeoutMs = 60_000) {
   }
 }
 
+test("a run id that is not a single safe path segment is rejected", async () => {
+  const ws = await makeWorkspace(["AAA"]);
+  for (const runId of ["../x", "..", ".", "a/b", "a\\b", ""]) {
+    await assert.rejects(reportRun({ runsDir: ws.runsDir, runId }), /Invalid run id/);
+  }
+});
+
 test("scout keeps only open, low-severity, allowlisted issues, in order", () => {
   const issues = [
     makeIssue("B", "MINOR"),

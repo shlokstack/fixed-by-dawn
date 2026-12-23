@@ -234,11 +234,15 @@ export function renderReport(runId, entries, commits = new Map()) {
   ].join("\n");
 }
 
-export async function writeReport({ runDir, runId }) {
+export async function writeReport({ runDir: givenRunDir, runId }) {
+  const runDir = path.resolve(givenRunDir);
+  const reportPath = path.resolve(runDir, "morning-report.md");
+  if (!reportPath.startsWith(runDir + path.sep)) {
+    throw new Error(`Report path is outside the run directory: ${reportPath}`);
+  }
   const entries = await readRunLog(path.join(runDir, "night-shift.log.jsonl"));
   const run = await readJsonIfExists(path.join(runDir, "run.json"));
   const commits = await readCommits(run?.target, summarizeLog(entries).accepted);
-  const reportPath = path.join(runDir, "morning-report.md");
   await ensureDir(runDir);
   await writeFile(reportPath, renderReport(runId, entries, commits), "utf8");
   return reportPath;

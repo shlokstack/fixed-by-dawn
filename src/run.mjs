@@ -18,8 +18,19 @@ export const DEFAULT_POLL_MINUTES = 15;
 const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 60 * MS_PER_MINUTE;
 
+const SAFE_RUN_ID = /^[A-Za-z0-9._-]+$/;
+
+/** The run id must be one safe path segment, and the run directory must lie inside the runs directory. */
 export function runDirFor(runsDir, runId) {
-  return path.join(runsDir, runId);
+  if (!SAFE_RUN_ID.test(runId) || runId === "." || runId === "..") {
+    throw new Error(`Invalid run id: ${JSON.stringify(runId)}`);
+  }
+  const root = path.resolve(runsDir);
+  const runDir = path.resolve(root, runId);
+  if (!runDir.startsWith(root + path.sep)) {
+    throw new Error(`Run directory is outside the runs directory: ${runId}`);
+  }
+  return runDir;
 }
 
 function sonarFromEnv(env) {
