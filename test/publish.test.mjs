@@ -73,7 +73,7 @@ test("a passing quality gate accepts the pushed fix and reports its pull request
   }
   assert.equal(create[1], "create");
   assert.ok(create.includes("Automated fix for rule javascript:S1481, made by Tirion"));
-  assert.match(await readFile(reportPath, "utf8"), /PR https:\/\/github\.com\/me\/fork\/pull\/1/);
+  assert.match(await readFile(reportPath, "utf8"), /\[#1\]\(https:\/\/github\.com\/me\/fork\/pull\/1\)/);
   assert.ok((await readLog(runDir)).some((e) => e.event === "publish.pr"));
 });
 
@@ -104,7 +104,7 @@ test("an analysis timeout or API error needs a human and is never reported as pa
     assert.equal(result.needsHuman, true);
     assert.equal(result.sonar, "tests passed, SonarQube not checked");
     const report = await readFile(reportPath, "utf8");
-    assert.match(report, /SonarQube not checked; .*PR https:/);
+    assert.match(report, /SonarQube not checked \(.*\): \[#1\]\(https:/);
     assert.doesNotMatch(report, /gate passed/);
   }
 });
