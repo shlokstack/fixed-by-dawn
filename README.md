@@ -54,6 +54,7 @@ If the Checker rejects a fix, it goes back to the Fixer once, with the reasons.
 - **Workflow per issue.** `defineWorkflow` and `AgentWorkflowRunner` run `fix -> check -> fix -> check -> record`.
 - **Survives a pulled plug.** Every checkpoint is saved atomically. We closed the window while an issue was being
   scanned: `resume` skipped the finished issue, reused the open pull request and carried on.
+  [Log of that test](runs/2026-12-22T13-57-07-431Z-ef42a3/night-shift.log.jsonl): look for `process.resume`, then `issue.skipped`.
 - **Supervised subagent.** `SubagentSupervisor` runs Tirion as a shell subagent with a timeout and a session store.
 - **Sandbox.** `LocalSandbox` is rooted in the issue's worktree and does not inherit the environment.
 
