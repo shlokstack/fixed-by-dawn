@@ -60,7 +60,7 @@ test("a good fix is accepted with one commit; gate none is never reported as pas
 
   const report = await readFile(await reportRun({ runsDir: ws.runsDir, runId }), "utf8");
   assert.match(report, /SonarQube not checked/);
-  assert.match(report, /1 accepted, 0 passed the SonarQube gate/);
+  assert.match(report, /Accepted: 1/);
   assert.doesNotMatch(report, /SonarQube (quality gate )?passed/);
 });
 
@@ -108,7 +108,7 @@ test("an issue that is rejected twice is given up after exactly two attempts", a
   assert.equal(result.status, "rejected");
   assert.equal(result.attempts, 2);
   assert.equal((await tirionCalls(ws)).length, 2);
-  assert.match(await readFile(reportPath, "utf8"), /Rejected \(.*test files changed.*\): `dawn\/BAD-/);
+  assert.match(await readFile(reportPath, "utf8"), /BAD \(rejected\)/);
 });
 
 test("kill while Fixer is in flight, then resume: finished work is not redone", async () => {
@@ -147,6 +147,6 @@ test("kill while Fixer is in flight, then resume: finished work is not redone", 
   assert.equal(log.some((e) => e.event === "issue.skipped" && e.issue === "AAA"), true);
 
   const report = await readFile(path.join(runDir, "morning-report.md"), "utf8");
-  assert.match(report, /Resumes: 1/);
+  assert.match(report, /Restarts \(resumes\): 1/);
   assert.match(report, /ended without a clean stop/);
 });

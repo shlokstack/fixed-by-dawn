@@ -22,7 +22,7 @@ Must work on Windows and Linux. Spawn processes with argument arrays, never `she
 3. Checker: independent of Fixer. Runs the target's test command, rejects empty diffs, changes to
    test files, and diffs over a size limit, then runs the SonarQube gate. Verdict accepted or
    rejected with reasons. A rejection returns to Fixer once with the reasons, then is given up.
-4. Reporter: writes runs/<runId>/morning-report.md from the log and the run's git commits. It states failures,
+4. Reporter: writes runs/<runId>/morning-report.md from the log only. It states failures,
    restarts and what needs a human. Numbers are computed by code, never by a model.
 
 ## Orchestration
